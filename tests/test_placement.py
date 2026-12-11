@@ -67,7 +67,9 @@ class Placement(unittest.TestCase):
     def test_first_start_adds_both(self):
         g, p = fake_gprefs(), fake_plugin_prefs()
         self.assertEqual(place_once(g, p, NAME), [TOOLBAR, CONTEXT_MENU])
-        self.assertEqual(g[TOOLBAR], DEFAULT_TOOLBAR + (NAME,))
+        bar = list(DEFAULT_TOOLBAR)
+        bar.insert(bar.index('View') + 1, NAME)   # right after View
+        self.assertEqual(g[TOOLBAR], tuple(bar))
         ctx = list(DEFAULT_CONTEXT)
         ctx.insert(2, NAME)   # right after Send To Device
         self.assertEqual(g[CONTEXT_MENU], tuple(ctx))
@@ -144,7 +146,8 @@ class Placement(unittest.TestCase):
         self.assertNotIn(CONTEXT_MENU, g)
         place_once(g, p, NAME)
         # The stored value is the full default list plus ours, not just ours.
-        self.assertEqual(dict.__getitem__(g, TOOLBAR)[:-1], DEFAULT_TOOLBAR)
+        self.assertEqual(tuple(x for x in dict.__getitem__(g, TOOLBAR) if x != NAME),
+                         DEFAULT_TOOLBAR)
         self.assertEqual(tuple(x for x in dict.__getitem__(g, CONTEXT_MENU) if x != NAME),
                          DEFAULT_CONTEXT)
 
@@ -152,7 +155,8 @@ class Placement(unittest.TestCase):
         g = fake_gprefs(**{TOOLBAR: None, CONTEXT_MENU: None})
         p = fake_plugin_prefs()
         place_once(g, p, NAME)
-        self.assertEqual(g[TOOLBAR], DEFAULT_TOOLBAR + (NAME,))
+        self.assertEqual(g[TOOLBAR].count(NAME), 1)
+        self.assertEqual(len(g[TOOLBAR]), len(DEFAULT_TOOLBAR) + 1)
         self.assertEqual(g[CONTEXT_MENU].count(NAME), 1)
         self.assertEqual(len(g[CONTEXT_MENU]), len(DEFAULT_CONTEXT) + 1)
 
@@ -161,6 +165,12 @@ class Placement(unittest.TestCase):
         g = fake_gprefs(**{CONTEXT_MENU: ctx})
         place_once(g, fake_plugin_prefs(), NAME)
         self.assertEqual(g[CONTEXT_MENU], ctx + (NAME,))
+
+    def test_toolbar_without_view_appends(self):
+        bar = ('Add Books', None, 'Connect Share')
+        g = fake_gprefs(**{TOOLBAR: bar})
+        place_once(g, fake_plugin_prefs(), NAME)
+        self.assertEqual(g[TOOLBAR], bar + (NAME,))
 
     def test_empty_layouts(self):
         g = fake_gprefs(**{TOOLBAR: (), CONTEXT_MENU: []})

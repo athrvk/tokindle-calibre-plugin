@@ -1,8 +1,9 @@
 """Put the toKindle action in Calibre's main toolbar and book list menu, once.
 
 Decision (2026-12-12): on the plugin's first start, add the action to
-the main toolbar and to the right-click menu of the book list in the calibre
-library. Do it only once: the plugin remembers that it did, and if the user
+the main toolbar, right after Calibre's "View" button, and
+to the right-click menu of the book list in the calibre library, right after
+"Send to device". Do it only once: the plugin remembers that it did, and if the user
 later removes either one (Preferences > Toolbars & menus), it is never added
 again. The device toolbar and the device menu are never touched.
 
@@ -26,8 +27,9 @@ import traceback
 TOOLBAR = 'action-layout-toolbar'
 CONTEXT_MENU = 'action-layout-context-menu'
 PLACED_KEY = 'placed_once'
-# Calibre's own "Send to device" action, as its name appears in the layouts.
+# Calibre's own actions, as their names appear in the layouts.
 SEND_TO_DEVICE = 'Send To Device'
+VIEW = 'View'
 
 
 def current_layout(gprefs, key):
@@ -70,7 +72,7 @@ def place_once(gprefs, plugin_prefs, name, log=None):
         if plugin_prefs.get(PLACED_KEY):
             return []
         changed = []
-        for key, after in ((TOOLBAR, None), (CONTEXT_MENU, SEND_TO_DEVICE)):
+        for key, after in ((TOOLBAR, VIEW), (CONTEXT_MENU, SEND_TO_DEVICE)):
             new = with_action(current_layout(gprefs, key), name, after)
             if new is not None:
                 gprefs[key] = tuple(new)

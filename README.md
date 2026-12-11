@@ -22,7 +22,7 @@ Install both, connect Calibre and pair the e-reader to the same account.
 
 1. Download `tokindle-calibre-<version>.zip` (or build it, below).
 2. In Calibre: **Preferences > Plugins > Load plugin from file**, pick the zip, accept the warning.
-3. Calibre may ask where to show the plugin. Either answer is fine: on its first start, toKindle adds itself to the main toolbar and to the right-click menu of the book list by itself. It does this only once. If you remove it from either place later (**Preferences > Toolbars & menus**), it stays removed.
+3. Calibre may ask where to show the plugin. Either answer is fine: on its first start, toKindle adds itself to the main toolbar (right after **View**) and to the right-click menu of the book list (next to **Send to device**) by itself. It does this only once. If you remove it from either place later (**Preferences > Toolbars & menus**), it stays removed.
 4. Restart Calibre.
 
 ## Connect
