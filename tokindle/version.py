@@ -1,6 +1,6 @@
 """Plugin version, shared by __init__.py, the HTTP User-Agent and build.py."""
 
-PLUGIN_VERSION = (0, 1, 0)
+PLUGIN_VERSION = (0, 1, 1)
 
 
 def version_string():
