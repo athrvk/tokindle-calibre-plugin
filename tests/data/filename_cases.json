@@ -1,0 +1,260 @@
+{
+ "version": 1,
+ "about": "Shared file-name cases for toKindle (spec section 7). The KOReader plugin, the server and the Calibre plugin must all pass every case. A character is one Unicode code point (not a UTF-16 unit, not a byte).",
+ "rules": [
+  "1. Invalid UTF-8 bytes are dropped.",
+  "2. Tab, LF, VT, FF and CR become a space. Every other control character (U+0000-U+001F, U+007F-U+009F) is removed.",
+  "3. The characters \\ / : * ? \" < > | are removed.",
+  "4. Runs of spaces become one space.",
+  "5. Each part (authors, title) on its own: runs of two or more dots become one dot, then leading and trailing dots and spaces are stripped.",
+  "6. Authors: a list is joined with ' & ' (each cleaned first, empty ones skipped); a plain string is one author. Non-empty parts are joined as 'Authors - Title'.",
+  "7. The whole name, extension included, is capped at 120 characters; the cut is made in the base only, then trailing dots and spaces are stripped again.",
+  "8. An empty base becomes 'Book'.",
+  "9. The extension comes from an allowlist: epub, pdf, azw3, azw, mobi, fb2, fb2.zip (also fbz), djvu (also djv), cbz, cbr; case-insensitive, a leading dot is ignored. Anything else is refused (expected: null)."
+ ],
+ "cases": [
+  {
+   "name": "basic",
+   "title": "The Hobbit",
+   "authors": [
+    "J.R.R. Tolkien"
+   ],
+   "format": "epub",
+   "expected": "J.R.R. Tolkien - The Hobbit.epub"
+  },
+  {
+   "name": "two authors, upper-case format",
+   "title": "Good Omens",
+   "authors": [
+    "Terry Pratchett",
+    "Neil Gaiman"
+   ],
+   "format": "EPUB",
+   "expected": "Terry Pratchett & Neil Gaiman - Good Omens.epub"
+  },
+  {
+   "name": "no authors",
+   "title": "Dune",
+   "authors": [],
+   "format": "pdf",
+   "expected": "Dune.pdf"
+  },
+  {
+   "name": "authors as a plain string",
+   "title": "T",
+   "authors": "Solo Author",
+   "format": "epub",
+   "expected": "Solo Author - T.epub"
+  },
+  {
+   "name": "empty and blank authors skipped",
+   "title": "T",
+   "authors": [
+    "",
+    "  ",
+    "Bob"
+   ],
+   "format": "epub",
+   "expected": "Bob - T.epub"
+  },
+  {
+   "name": "forbidden characters removed",
+   "title": "What? Why: How/When",
+   "authors": [
+    "Ann"
+   ],
+   "format": "epub",
+   "expected": "Ann - What Why HowWhen.epub"
+  },
+  {
+   "name": "all forbidden characters",
+   "title": "a\\b*c\"d<e>f|g",
+   "authors": [],
+   "format": "epub",
+   "expected": "abcdefg.epub"
+  },
+  {
+   "name": "whitespace controls become spaces, others removed",
+   "title": "Line1\nLine2\tEnd\u0007",
+   "authors": [],
+   "format": "epub",
+   "expected": "Line1 Line2 End.epub"
+  },
+  {
+   "name": "C1 control removed",
+   "title": "AB",
+   "authors": [],
+   "format": "epub",
+   "expected": "AB.epub"
+  },
+  {
+   "name": "NUL and DEL removed",
+   "title": "A\u0000BC",
+   "authors": [],
+   "format": "epub",
+   "expected": "ABC.epub"
+  },
+  {
+   "name": "dot runs collapse, edge dots stripped",
+   "title": "...Hidden..",
+   "authors": [],
+   "format": "epub",
+   "expected": "Hidden.epub"
+  },
+  {
+   "name": "inner double dot",
+   "title": "a..b",
+   "authors": [],
+   "format": "epub",
+   "expected": "a.b.epub"
+  },
+  {
+   "name": "path traversal",
+   "title": "../../etc/passwd",
+   "authors": [],
+   "format": "pdf",
+   "expected": "etcpasswd.pdf"
+  },
+  {
+   "name": "spaces collapse and trim",
+   "title": "  Spaced   Out  ",
+   "authors": [],
+   "format": "epub",
+   "expected": "Spaced Out.epub"
+  },
+  {
+   "name": "trailing dot on author stripped",
+   "title": "Speeches",
+   "authors": [
+    "Martin Luther King Jr."
+   ],
+   "format": "epub",
+   "expected": "Martin Luther King Jr - Speeches.epub"
+  },
+  {
+   "name": "empty everything",
+   "title": "",
+   "authors": [],
+   "format": "epub",
+   "expected": "Book.epub"
+  },
+  {
+   "name": "nulls",
+   "title": null,
+   "authors": null,
+   "format": "epub",
+   "expected": "Book.epub"
+  },
+  {
+   "name": "title only forbidden characters",
+   "title": "???",
+   "authors": [],
+   "format": "mobi",
+   "expected": "Book.mobi"
+  },
+  {
+   "name": "empty title keeps author",
+   "title": "",
+   "authors": [
+    "Anon"
+   ],
+   "format": "epub",
+   "expected": "Anon.epub"
+  },
+  {
+   "name": "Cyrillic",
+   "title": "Война и мир",
+   "authors": [
+    "Лев Толстой"
+   ],
+   "format": "fb2",
+   "expected": "Лев Толстой - Война и мир.fb2"
+  },
+  {
+   "name": "fb2.zip format",
+   "title": "X",
+   "authors": [],
+   "format": "FB2.ZIP",
+   "expected": "X.fb2.zip"
+  },
+  {
+   "name": "djv maps to djvu",
+   "title": "Scan",
+   "authors": [],
+   "format": "djv",
+   "expected": "Scan.djvu"
+  },
+  {
+   "name": "leading dot in format",
+   "title": "Y",
+   "authors": [],
+   "format": ".AZW3",
+   "expected": "Y.azw3"
+  },
+  {
+   "name": "cbz",
+   "title": "Comic",
+   "authors": [],
+   "format": "cbz",
+   "expected": "Comic.cbz"
+  },
+  {
+   "name": "unsupported format",
+   "title": "Z",
+   "authors": [],
+   "format": "exe",
+   "expected": null
+  },
+  {
+   "name": "missing format",
+   "title": "Z",
+   "authors": [],
+   "format": null,
+   "expected": null
+  },
+  {
+   "name": "emoji is one character",
+   "title": "Book 📚",
+   "authors": [],
+   "format": "epub",
+   "expected": "Book 📚.epub"
+  },
+  {
+   "name": "cap 120: ASCII",
+   "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "authors": [],
+   "format": "epub",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.epub"
+  },
+  {
+   "name": "cap 120: Cyrillic with fb2.zip",
+   "title": "жжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжж",
+   "authors": [],
+   "format": "fb2.zip",
+   "expected": "жжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжжж.fb2.zip"
+  },
+  {
+   "name": "cap 120: trailing space after cut is stripped",
+   "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bcd",
+   "authors": [],
+   "format": "epub",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.epub"
+  },
+  {
+   "name": "cap 120: never splits a 4-byte character",
+   "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa📚📚",
+   "authors": [],
+   "format": "epub",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa📚.epub"
+  },
+  {
+   "name": "cap 120: author counts toward the cap",
+   "title": "Title",
+   "authors": [
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ],
+   "format": "epub",
+   "expected": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.epub"
+  }
+ ]
+}

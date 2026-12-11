@@ -1,0 +1,9 @@
+# Build output
+dist/
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+CLAUDE.md
