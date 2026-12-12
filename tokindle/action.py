@@ -43,13 +43,14 @@ from . import PLUGIN_NAME
 from . import outbox as O
 from .client import Aborted
 from .config import (
-    chosen_default_device, connection_settings, forget_connection, is_connected, make_client,
-    outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
+    chosen_default_device, connection_settings, forget_connection, is_connected, keep_new_token,
+    make_client, outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
 )
 from .devices import cache_is_stale, device_label
 from .formats import SERVER_FORMAT, NoUsableFormat, choose_format, guard_conversion
 from .messages import describe_error, is_token_revoked, success_message
 from .meta import build_meta
+from .rotation import is_current, settle, start_ask
 from .sender import after_failure, job_outcome, keeps_session, probe, run_item
 from .upload import format_mb
 
@@ -120,8 +121,10 @@ def _outbox_job(outbox, item_id, db, settings, cancel, ctx, notifications, abort
 
     exporter = (lambda item, path: export_book(db, item, path)) if db is not None else None
     job = ctx.get('job')
+    client = make_client(settings)
+    ctx['tokens'] = client.tokens  # what the server says about them, for job_done
     try:
-        out = run_item(outbox, item_id, make_client(settings), exporter=exporter, notify=notify,
+        out = run_item(outbox, item_id, client, exporter=exporter, notify=notify,
                        abort=_EitherEvent(abort, cancel), log=log)
     except Aborted:
         if job is not None:
@@ -187,6 +190,7 @@ class ToKindleAction(InterfaceAction):
         self.current = None      # (item_id, job, cancel event) of the running job
         self.probing = False
         self.probe_ok = False
+        self.rotating = False
         self.quitting = False
         self.ui_dirty = False
         self.pending = {}        # book_id -> (item_id, info) while converting
@@ -197,6 +201,7 @@ class ToKindleAction(InterfaceAction):
         self.job_done_dispatcher = Dispatcher(self.job_done)
         self.probe_dispatcher = Dispatcher(self.probe_done)
         self.devices_loaded_dispatcher = Dispatcher(self.devices_loaded)
+        self.rotated_dispatcher = Dispatcher(self.rotated)
         self.gui.book_converted.connect(self.on_book_converted)
         self.refreshing = False
         self.menu_dirty = False
@@ -350,24 +355,29 @@ class ToKindleAction(InterfaceAction):
         dispatcher = self.devices_loaded_dispatcher
 
         def worker():
+            client = None
             try:
-                devices = make_client(settings, timeout=20).list_devices()
+                client = make_client(settings, timeout=20)
+                devices = client.list_devices()
             except Exception as e:
-                dispatcher(None, e, report)
+                dispatcher(None, e, report, client and client.tokens)
             else:
-                dispatcher(devices, None, report)
+                dispatcher(devices, None, report, client.tokens)
 
         threading.Thread(target=worker, name='toKindle devices', daemon=True).start()
 
-    def devices_loaded(self, devices, exc, report):
+    def devices_loaded(self, devices, exc, report, tokens=None):
         self.refreshing = False
+        if tokens is not None:
+            settle(prefs, tokens)
         if exc is not None:
-            self.handle_api_error(exc)
+            self.handle_api_error(exc, tokens)
             if report:
                 summary, details = describe_error(exc)
                 error_dialog(self.gui, 'toKindle', summary, det_msg=details, show=True)
             return
         store_devices(devices)
+        self.rotate_if_asked(tokens)
         if self.menu.isVisible():
             self.menu_dirty = True
         else:
@@ -376,14 +386,46 @@ class ToKindleAction(InterfaceAction):
             self.gui.status_bar.show_message('toKindle: %d device(s) on your account'
                                              % len(devices), 5000)
 
-    def handle_api_error(self, exc):
-        """Shared reaction to errors from any call."""
+    def handle_api_error(self, exc, tokens=None):
+        """Shared reaction to errors from any call. tokens: what it used."""
         if is_token_revoked(exc):
-            forget_connection()
-            self.rebuild_menu()
+            if tokens is None or is_current(prefs, tokens):
+                forget_connection()
+                self.rebuild_menu()
         elif getattr(exc, 'status', None) == 404 and \
                 getattr(exc, 'code', None) == 'device_not_found':
             self.refresh_devices()
+
+    # Token rotation (rotation.py)
+
+    def rotate_if_asked(self, tokens):
+        """Ask for a new token if the server said so.
+
+        Never while a job or probe runs, and kick() starts none until the
+        answer is stored. A job that knows only the old token could otherwise
+        use it long after another request started the new one (the PC slept
+        in between), and the server would take that for a stolen copy.
+        """
+        if self.quitting or self.current is not None or self.probing or self.rotating:
+            return
+        if tokens is None or not start_ask(prefs, tokens):
+            return
+        self.rotating = True
+        settings = connection_settings()
+        dispatcher = self.rotated_dispatcher
+
+        def worker():
+            try:
+                new = make_client(settings, timeout=20).rotate_token()
+            except Exception:
+                new = None  # offline, refused, an old server: try another day
+            dispatcher(settings, new)
+        threading.Thread(target=worker, name='toKindle rotate', daemon=True).start()
+
+    def rotated(self, settings, new):
+        self.rotating = False
+        keep_new_token(settings['token'], new)
+        self.kick()
 
     # Sending: adding books to the outbox
 
@@ -516,7 +558,7 @@ class ToKindleAction(InterfaceAction):
 
     def kick(self):
         """Start the next job (or a probe while held), if nothing runs."""
-        if self.quitting or self.current is not None or self.probing:
+        if self.quitting or self.current is not None or self.probing or self.rotating:
             return
         if not is_connected():
             return
@@ -535,15 +577,19 @@ class ToKindleAction(InterfaceAction):
         outbox, dispatcher = self.outbox, self.probe_dispatcher
 
         def worker():
+            client = None
             try:
-                out = probe(outbox, iid, make_client(settings, timeout=30))
+                client = make_client(settings, timeout=30)
+                out = probe(outbox, iid, client)
             except Exception:
                 out = 'go'
-            dispatcher(out)
+            dispatcher(out, client and client.tokens)
         threading.Thread(target=worker, name='toKindle probe', daemon=True).start()
 
-    def probe_done(self, out):
+    def probe_done(self, out, tokens=None):
         self.probing = False
+        if tokens is not None:
+            settle(prefs, tokens)
         if out == 'go':
             self.probe_ok = True
             self.kick()
@@ -570,6 +616,9 @@ class ToKindleAction(InterfaceAction):
 
     def job_done(self, job):
         ctx = getattr(job, 'tokindle_context', {})
+        tokens = ctx.get('tokens')
+        if tokens is not None:
+            settle(prefs, tokens)
         if ctx.get('closed'):
             return  # the watchdog already closed it
         ctx['closed'] = True
@@ -591,6 +640,7 @@ class ToKindleAction(InterfaceAction):
         if what == 'sent':
             self.outbox.finish_sent(iid, out.get('result') or {})
             self.service_warned = False
+            self.rotate_if_asked(tokens)  # before the next job starts
         elif what == 'requeue':
             self.outbox.back_to_waiting(iid)
         elif what == 'cancelled':
@@ -631,12 +681,19 @@ class ToKindleAction(InterfaceAction):
     def item_failed(self, iid, exc, job):
         item = self.outbox.get(iid)
         what = after_failure(exc)
+        tokens = getattr(job, 'tokindle_context', {}).get('tokens')
+        if what[0] == 'connect' and tokens is not None and is_connected() and \
+                not is_current(prefs, tokens):
+            # Connected again while this book was going out: the refusal is
+            # about the old connection. Send it through the new one.
+            self.outbox.back_to_waiting(iid)
+            return
         if what[0] == 'wait':
             # A retryable error outside the upload loop (rare): wait.
             self.outbox.back_to_waiting(iid, str(exc))
             self.outbox.hold_for(what[1], what[2])
             return
-        self.handle_api_error(exc)
+        self.handle_api_error(exc, tokens)
         summary, details = describe_error(exc, item.get('label'), item.get('fmt'),
                                           device_chosen=bool(item.get('device_id')))
         try:

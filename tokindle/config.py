@@ -1,7 +1,8 @@
 """Settings, the Connect flow and the config widget (Calibre GUI glue).
 
 Settings live in JSONConfig('plugins/tokindle') (spec section 12). The
-sender token is stored there; it is never logged or shown.
+sender token is stored there; it is never logged or shown. It replaces itself
+now and then (rotation.py). Only the GUI thread writes settings.
 """
 
 import os
@@ -27,11 +28,16 @@ from .devices import default_device
 from .devname import cached_computer_name as friendly_computer_name
 from .messages import describe_error
 from .pairing import adopt_api_base, run_pairing
+from .rotation import settle, store_next
 from .version import version_string
 
-prefs = JSONConfig('plugins/tokindle')
+PREFS_NAME = 'plugins/tokindle'
+prefs = JSONConfig(PREFS_NAME)
 prefs.defaults['api_base'] = DEFAULT_API_BASE
 prefs.defaults['token'] = None
+# The new token while a rotation is under way, and when one was last asked for.
+prefs.defaults['token_next'] = None
+prefs.defaults['rotate_asked_at'] = 0
 prefs.defaults['connected_name'] = ''
 prefs.defaults['devices'] = []
 prefs.defaults['devices_fetched_at'] = 0
@@ -96,11 +102,12 @@ def calibre_ca_bundle():
 
 
 def connection_settings():
-    """A snapshot for a worker thread. Its repr hides the token and proxy."""
+    """A snapshot for a worker thread. Its repr hides the tokens and proxy."""
     cafile, capath = calibre_ca_bundle()
     return ConnectionSettings(
         api_base=prefs['api_base'] or DEFAULT_API_BASE,
         token=prefs['token'],
+        token_next=prefs['token_next'],
         user_agent=user_agent(),
         proxies=proxies(),
         cafile=cafile,
@@ -109,11 +116,24 @@ def connection_settings():
 
 
 def make_client(settings=None, token=None, api_base=None, timeout=60):
+    """A client for the snapshot's connection, or for another token."""
     s = settings or connection_settings()
+    token_next = None
+    if token is None:
+        token, token_next = s['token'], s.get('token_next')
     ctx = make_ssl_context(s.get('cafile'), s.get('capath'))
-    return ApiClient(api_base or s['api_base'], token if token is not None else s['token'],
+    return ApiClient(api_base or s['api_base'], token, token_next=token_next,
                      user_agent=s['user_agent'], proxies=s['proxies'], timeout=timeout,
                      ssl_context=ctx)
+
+
+def keep_new_token(used, new):
+    """Store the answer of a rotation and check that it reached the disk.
+
+    A second JSONConfig reads the file itself. prefs.refresh() would read it
+    too, but it empties prefs when the file cannot be read.
+    """
+    return store_next(prefs, used, new, lambda: JSONConfig(PREFS_NAME).get('token_next'))
 
 
 def outbox_folder():
@@ -171,6 +191,7 @@ def forget_connection(revoke=False):
     """Forget the connection. revoke=True also asks the server to revoke it."""
     if revoke and prefs['token']:
         revoke_in_background(connection_settings())
+    prefs['token_next'] = None
     prefs['token'] = None
     prefs['connected_name'] = ''
     prefs['devices'] = []
@@ -242,7 +263,7 @@ class PairingDialog(QDialog):
         self.status.setText('')
         self.intro.setText('Asking toKindle for a connection code...')
         settings = connection_settings()
-        settings['token'] = None
+        settings['token'] = settings['token_next'] = None
         t = threading.Thread(target=self._run, args=(settings, self.abort, self.signals),
                              name='toKindle pairing', daemon=True)
         t.start()
@@ -309,10 +330,11 @@ class PairingDialog(QDialog):
         if self.abort.is_set():
             # Cancelled while the approval came in: do not keep this token.
             revoke_in_background(ConnectionSettings(connection_settings(), token=data['token'],
-                                                    api_base=data['api_base']))
+                                                    token_next=None, api_base=data['api_base']))
             return
         old = connection_settings() if prefs['token'] and prefs['token'] != data['token'] \
             else None
+        prefs['token_next'] = None
         prefs['token'] = data['token']
         prefs['api_base'] = data['api_base']
         prefs['connected_name'] = data.get('name') or computer_name()
@@ -518,20 +540,27 @@ class ConfigWidget(QWidget):
 
     def do_refresh(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        tokens = None
         try:
-            devices = make_client(timeout=20).list_devices()
+            client = make_client(timeout=20)
+            tokens = client.tokens
+            devices = client.list_devices()
         except Exception as e:
             QApplication.restoreOverrideCursor()
+            if tokens is not None:
+                settle(prefs, tokens)
             summary, details = describe_error(e)
             error_dialog(self, 'Refresh failed', summary, det_msg=details, show=True)
             if self.action is not None:
-                self.action.handle_api_error(e)
+                self.action.handle_api_error(e, tokens)
             self.refresh_ui()
             return
         QApplication.restoreOverrideCursor()
+        settle(prefs, tokens)
         store_devices(devices)
         self.refresh_ui()
         if self.action is not None:
+            self.action.rotate_if_asked(tokens)
             self.action.settings_changed()
 
     def validate(self):
