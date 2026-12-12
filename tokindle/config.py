@@ -28,7 +28,7 @@ from .devices import default_device
 from .devname import cached_computer_name as friendly_computer_name
 from .messages import describe_error
 from .pairing import adopt_api_base, run_pairing
-from .rotation import settle, store_next
+from .rotation import set_connection, settle, store_next
 from .version import version_string
 
 PREFS_NAME = 'plugins/tokindle'
@@ -191,8 +191,7 @@ def forget_connection(revoke=False):
     """Forget the connection. revoke=True also asks the server to revoke it."""
     if revoke and prefs['token']:
         revoke_in_background(connection_settings())
-    prefs['token_next'] = None
-    prefs['token'] = None
+    set_connection(prefs, None)
     prefs['connected_name'] = ''
     prefs['devices'] = []
     prefs['devices_fetched_at'] = 0
@@ -334,8 +333,7 @@ class PairingDialog(QDialog):
             return
         old = connection_settings() if prefs['token'] and prefs['token'] != data['token'] \
             else None
-        prefs['token_next'] = None
-        prefs['token'] = data['token']
+        set_connection(prefs, data['token'])
         prefs['api_base'] = data['api_base']
         prefs['connected_name'] = data.get('name') or computer_name()
         if old is not None:

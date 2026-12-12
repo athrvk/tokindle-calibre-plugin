@@ -12,7 +12,8 @@ from tokindle.client import ApiClient, ApiError, NetworkError, ProtocolError
 from tokindle.meta import build_meta
 from tokindle.outbox import Outbox
 from tokindle.rotation import (
-    ACCEPTED, ASK_EVERY, REFUSED, Tokens, is_current, settle, start_ask, store_next,
+    ACCEPTED, ASK_EVERY, REFUSED, Tokens, is_current, set_connection, settle, start_ask,
+    store_next,
 )
 from tokindle.sender import run_item
 
@@ -410,6 +411,25 @@ class AtTheSameTime(Base):
                 self.prefs['token'], self.prefs['token_next'] = token, None
                 self.assertFalse(store_next(self.prefs, 'T0', 'N1', self.fail))
                 self.assertEqual(self.prefs.slots(), (token, None))
+
+    def test_connect_again_and_disconnect_clear_both(self):
+        late = [self.tokens('T0', 'N1', ACCEPTED), self.tokens('T0', 'N1', REFUSED)]
+        for token in ('other', None):
+            with self.subTest(token=token):
+                self.prefs['token'], self.prefs['token_next'] = 'T0', 'N1'
+                set_connection(self.prefs, token)
+                for tokens in late:
+                    settle(self.prefs, tokens)
+                self.assertEqual(self.prefs.slots(), (token, None))
+                disk = self.prefs.disk()
+                self.assertEqual((disk['token'], disk['token_next']), (token, None))
+
+    def test_disconnect_with_a_full_disk(self):
+        self.prefs['token_next'] = 'N1'
+        self.prefs.full = True
+        with self.assertRaises(OSError):
+            set_connection(self.prefs, None)
+        self.assertEqual(self.prefs.slots(), (None, None))
 
     def test_disconnect_revokes_whichever_token_is_live(self):
         for promoted, known in ((False, True), (True, True), (False, False)):

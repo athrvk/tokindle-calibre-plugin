@@ -74,6 +74,13 @@ def _save(prefs, key, value):
     return True
 
 
+def set_connection(prefs, token):
+    """Connect (a token) or disconnect (None): a new token under way belongs to
+    the old connection, so it goes too, and first. Raises if the write fails."""
+    _save(prefs, 'token_next', None)
+    prefs['token'] = token
+
+
 def is_current(prefs, tokens):
     """False if the connection was replaced or forgotten since this snapshot."""
     return bool(prefs['token']) and prefs['token'] in (tokens.token, tokens.token_next)
