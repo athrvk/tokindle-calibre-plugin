@@ -32,8 +32,8 @@ class Tokens(object):
     """One worker's copy of the two tokens, and what the server said.
 
     verdict: ACCEPTED after a 2xx answer to token_next, REFUSED after
-    "401 invalid_token" for it, else None (any other answer, or none at all,
-    does not prove that the server knows it). hint: the server asked for a
+    "401 invalid_token" or "401 token_revoked" for it, else None (any other
+    answer, or none at all, does not prove that the server knows it). hint: the server asked for a
     rotation.
     """
 
@@ -54,13 +54,17 @@ class Tokens(object):
 
     def answered(self, status, code, hint):
         """Note the answer to a request sent with pick(). Returns True if the
-        request must be repeated, with the old token."""
-        trying = bool(self.token_next) and self.verdict != REFUSED
+        request must be repeated, with the old token.
+
+        token_revoked counts like invalid_token: token_next may be left over
+        from an older connection, so only the old token's answer disconnects.
+        """
+        trying = bool(self.token_next) and self.verdict is None
         if 200 <= status < 300:
             self.hint = self.hint or hint
             if trying:
                 self.verdict = ACCEPTED
-        elif trying and status == 401 and code == 'invalid_token':
+        elif trying and status == 401 and code in ('invalid_token', 'token_revoked'):
             self.verdict = REFUSED
             return True
         return False

@@ -298,14 +298,27 @@ class FirstUse(Base):
             self.check(self.client(base='http://127.0.0.1:1'))
         self.assertEqual(self.prefs.slots(), ('T0', 'N1'))
 
-    def test_revoked_is_not_retried(self):
+    def test_revoked_is_believed_only_for_the_old_token(self):
         self.server.revoked = True
         c = self.client()
         with self.assertRaises(ApiError) as cm:
             self.check(c)
         self.assertEqual(cm.exception.code, 'token_revoked')
-        self.assertEqual(self.server.seen[-1], 'N1')
+        self.assertEqual(self.server.seen[-2:], ['N1', 'T0'])
         self.assertTrue(is_current(self.prefs, c.tokens))   # so the GUI forgets it
+
+    def test_new_token_of_an_older_connection_does_not_disconnect(self):
+        # Left over from before a downgrade and a new connection.
+        t = Tokens('T0', 'OLD')
+        self.assertEqual(t.pick(), 'OLD')
+        self.assertTrue(t.answered(401, 'token_revoked', False))
+        self.assertEqual((t.pick(), t.verdict), ('T0', REFUSED))
+
+    def test_an_accepted_token_stays_accepted(self):
+        t = Tokens('T0', 'N1')
+        t.answered(200, None, False)
+        self.assertFalse(t.answered(401, 'invalid_token', False))
+        self.assertEqual((t.pick(), t.verdict), ('N1', ACCEPTED))
 
 
 class Sending(Base):
