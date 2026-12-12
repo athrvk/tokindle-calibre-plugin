@@ -17,8 +17,11 @@ import base64
 import http.client
 import ipaddress
 import json
+import re
 import ssl
 from urllib.parse import quote, urlsplit
+
+from .rotation import ROTATE_HEADER, Tokens
 
 DEFAULT_API_BASE = 'https://api.tokindle.in'
 DEFAULT_TIMEOUT = 60
@@ -199,10 +202,10 @@ def _error_from_response(status, data, early=False):
 
 
 class ConnectionSettings(dict):
-    """Connection details (api_base, token, user_agent, proxies) for a worker.
+    """Connection details (api_base, the tokens, user_agent, proxies) for a worker.
 
     Calibre's ThreadedJob logs its args when a job fails, and that log is
-    shown to the user. The repr hides the token and any proxy credentials.
+    shown to the user. The repr hides the tokens and any proxy credentials.
     """
 
     def __repr__(self):
@@ -244,19 +247,27 @@ class ApiClient(object):
 
     def __init__(self, api_base=DEFAULT_API_BASE, token=None, user_agent='toKindle-Calibre',
                  timeout=DEFAULT_TIMEOUT, proxies=None, ssl_context=None,
-                 allow_loopback_http=False):
+                 allow_loopback_http=False, token_next=None):
         self.api_base = check_api_base(api_base, allow_loopback_http)
         parts = urlsplit(self.api_base)
         self.scheme = parts.scheme
         self.host = parts.hostname
         self.port = parts.port
         self.base_path = parts.path
-        self.token = token
+        self.tokens = Tokens(token, token_next)
         self.user_agent = user_agent
         self.timeout = timeout
         self.proxies = proxies or {}
         self.ssl_context = ssl_context
         self.allow_loopback_http = allow_loopback_http
+
+    @property
+    def token(self):
+        return self.tokens.token
+
+    @token.setter
+    def token(self, value):
+        self.tokens = Tokens(value)
 
     # Connection handling
 
@@ -275,13 +286,28 @@ class ApiClient(object):
         # Loopback http, tests only (check_api_base enforced this).
         return http.client.HTTPConnection(self.host, self.port or 80, timeout=self.timeout)
 
-    def _base_headers(self, auth):
-        h = {'User-Agent': self.user_agent, 'Accept': 'application/json'}
-        if auth:
-            if not self.token:
-                raise ApiError(401, 'not_connected', 'This computer is not connected to toKindle')
-            h['Authorization'] = 'Bearer ' + self.token
-        return h
+    def _exchange(self, once, auth=True):
+        """Run once(headers), which sends one request and returns (resp, raw).
+
+        The only place that picks a token (see rotation.py). If the server
+        does not know the new token, the request is sent once more with the
+        old one, so the caller never notices.
+        """
+        while True:
+            h = {'User-Agent': self.user_agent, 'Accept': 'application/json'}
+            if auth:
+                token = self.tokens.pick()
+                if not token:
+                    raise ApiError(401, 'not_connected',
+                                   'This computer is not connected to toKindle')
+                h['Authorization'] = 'Bearer ' + token
+            resp, raw = once(h)
+            data = _parse_json(raw)
+            if auth:
+                code = data.get('error') if isinstance(data, dict) else None
+                if self.tokens.answered(resp.status, code, resp.getheader(ROTATE_HEADER) == '1'):
+                    continue
+            return resp, data
 
     @staticmethod
     def _wrap_os_error(e):
@@ -296,22 +322,27 @@ class ApiClient(object):
 
         Raises ApiError for HTTP errors, NetworkError, CertificateError.
         """
-        headers = self._base_headers(auth)
-        payload = None
+        payload, headers = None, {}
         if body is not None:
             payload = json.dumps(body, ensure_ascii=False).encode('utf-8')
             headers['Content-Type'] = 'application/json'
-        conn = self._connection()
-        try:
+        return self._send(method, path, payload, headers, auth)
+
+    def _send(self, method, path, payload, headers, auth=True):
+        """Send a request with a small body. Returns (status, data)."""
+        def once(base_headers):
+            conn = self._connection()
             try:
-                conn.request(method, self.base_path + path, body=payload, headers=headers)
+                conn.request(method, self.base_path + path, body=payload,
+                             headers=dict(base_headers, **headers))
                 resp = conn.getresponse()
-                raw = resp.read(MAX_JSON_BYTES)
+                return resp, resp.read(MAX_JSON_BYTES)
             except (OSError, http.client.HTTPException) as e:
                 raise self._wrap_os_error(e)
-        finally:
-            conn.close()
-        data = _parse_json(raw)
+            finally:
+                conn.close()
+
+        resp, data = self._exchange(once, auth)
         if resp.status >= 300:
             raise _error_from_response(resp.status, data)
         return resp.status, data
@@ -388,6 +419,20 @@ class ApiClient(object):
             raise
         return True
 
+    def rotate_token(self):
+        """POST /v1/token/rotate. Returns the new token, or None if the server
+        says this one is too young. Any error means: try another day."""
+        status, data = self.request_json('POST', '/v1/token/rotate')
+        data = data if isinstance(data, dict) else {}
+        if not data.get('rotated'):
+            return None
+        token = data.get('token')
+        # http.client quotes a bad header value in its error, so a token that
+        # cannot go into a header is refused here.
+        if not isinstance(token, str) or not re.fullmatch(r'[\x21-\x7e]+', token):
+            raise ProtocolError('token/rotate: no usable token')
+        return token
+
     # Devices (spec section 4.2, sender-token short form)
 
     def list_devices(self):
@@ -435,47 +480,51 @@ class ApiClient(object):
         NetworkError, CertificateError, or Aborted when abort is set.
         progress(sent_in_this_piece) is called as bytes go out.
         """
-        headers = self._base_headers(auth=True)
-        headers['Content-Type'] = 'application/offset+octet-stream'
-        headers['Content-Length'] = str(int(length))
-        headers['Upload-Offset'] = str(int(offset))
-        conn = self._connection()
         send_error = None
-        try:
+
+        def once(headers):
+            nonlocal send_error
+            send_error = None
+            headers['Content-Type'] = 'application/offset+octet-stream'
+            headers['Content-Length'] = str(int(length))
+            headers['Upload-Offset'] = str(int(offset))
+            conn = self._connection()
             try:
-                conn.putrequest('PUT', self._upload_path(upload_id), skip_accept_encoding=True)
-                for k, v in headers.items():
-                    conn.putheader(k, v)
-                conn.endheaders()
-            except (OSError, http.client.HTTPException) as e:
-                raise self._wrap_os_error(e)
-            sent = 0
-            with open(path, 'rb') as f:
-                f.seek(offset)
-                while sent < length:
-                    if abort is not None and abort.is_set():
-                        raise Aborted()
-                    chunk = f.read(min(UPLOAD_CHUNK, length - sent))
-                    if not chunk:
-                        raise NetworkError('the file got shorter while it was being sent')
-                    try:
-                        conn.send(chunk)
-                    except (OSError, http.client.HTTPException) as e:
-                        # The server may have refused the piece up front and
-                        # closed the socket. Try to read its answer below.
-                        send_error = e
-                        break
-                    sent += len(chunk)
-                    if progress is not None:
-                        progress(sent)
-            try:
-                resp = conn.getresponse()
-                raw = resp.read(MAX_JSON_BYTES)
-            except (OSError, http.client.HTTPException) as e:
-                raise self._wrap_os_error(send_error or e)
-        finally:
-            conn.close()
-        data = _parse_json(raw)
+                try:
+                    conn.putrequest('PUT', self._upload_path(upload_id), skip_accept_encoding=True)
+                    for k, v in headers.items():
+                        conn.putheader(k, v)
+                    conn.endheaders()
+                except (OSError, http.client.HTTPException) as e:
+                    raise self._wrap_os_error(e)
+                sent = 0
+                with open(path, 'rb') as f:
+                    f.seek(offset)
+                    while sent < length:
+                        if abort is not None and abort.is_set():
+                            raise Aborted()
+                        chunk = f.read(min(UPLOAD_CHUNK, length - sent))
+                        if not chunk:
+                            raise NetworkError('the file got shorter while it was being sent')
+                        try:
+                            conn.send(chunk)
+                        except (OSError, http.client.HTTPException) as e:
+                            # The server may have refused the piece up front and
+                            # closed the socket. Try to read its answer below.
+                            send_error = e
+                            break
+                        sent += len(chunk)
+                        if progress is not None:
+                            progress(sent)
+                try:
+                    resp = conn.getresponse()
+                    return resp, resp.read(MAX_JSON_BYTES)
+                except (OSError, http.client.HTTPException) as e:
+                    raise self._wrap_os_error(send_error or e)
+            finally:
+                conn.close()
+
+        resp, data = self._exchange(once)
         if resp.status >= 300:
             raise _error_from_response(resp.status, data, early=send_error is not None)
         if send_error is not None:
@@ -488,17 +537,18 @@ class ApiClient(object):
         Raises ApiError(404, 'upload_not_found') for an unknown or expired
         session (a HEAD answer has no body, so the code is filled in here).
         """
-        conn = self._connection()
-        try:
+        def once(headers):
+            conn = self._connection()
             try:
-                conn.request('HEAD', self._upload_path(upload_id),
-                             headers=self._base_headers(auth=True))
+                conn.request('HEAD', self._upload_path(upload_id), headers=headers)
                 resp = conn.getresponse()
-                resp.read()
+                return resp, resp.read()
             except (OSError, http.client.HTTPException) as e:
                 raise self._wrap_os_error(e)
-        finally:
-            conn.close()
+            finally:
+                conn.close()
+
+        resp, _ = self._exchange(once)
         if resp.status == 404:
             raise ApiError(404, 'upload_not_found', 'upload session not found')
         if resp.status >= 300:
@@ -523,20 +573,4 @@ class ApiClient(object):
 
     def _request(self, method, path, headers):
         """A request with no body and extra headers. Returns (status, data)."""
-        all_headers = self._base_headers(auth=True)
-        all_headers.update(headers)
-        all_headers['Content-Length'] = '0'
-        conn = self._connection()
-        try:
-            try:
-                conn.request(method, self.base_path + path, body=b'', headers=all_headers)
-                resp = conn.getresponse()
-                raw = resp.read(MAX_JSON_BYTES)
-            except (OSError, http.client.HTTPException) as e:
-                raise self._wrap_os_error(e)
-        finally:
-            conn.close()
-        data = _parse_json(raw)
-        if resp.status >= 300:
-            raise _error_from_response(resp.status, data)
-        return resp.status, data
+        return self._send(method, path, b'', dict(headers, **{'Content-Length': '0'}))

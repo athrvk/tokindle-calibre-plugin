@@ -24,7 +24,8 @@ class Build(unittest.TestCase):
                 names = set(zf.namelist())
             for required in ('__init__.py', 'action.py', 'config.py', 'client.py', 'formats.py',
                              'filename.py', 'meta.py', 'upload.py', 'pairing.py', 'messages.py',
-                             'devices.py', 'version.py', 'placement.py', 'images/icon.png',
+                             'devices.py', 'version.py', 'placement.py', 'rotation.py',
+                             'images/icon.png',
                              'plugin-import-name-tokindle.txt', 'LICENSE', 'NOTICE', 'README.md'):
                 self.assertIn(required, names)
             self.assertFalse(any('__pycache__' in n or n.endswith('.pyc') for n in names))
@@ -58,7 +59,7 @@ class Style(unittest.TestCase):
 
     def test_pure_modules_do_not_import_calibre(self):
         pure = ('client', 'devices', 'filename', 'formats', 'messages', 'meta', 'outbox',
-                'pairing', 'placement', 'retry', 'sender', 'upload', 'version')
+                'pairing', 'placement', 'retry', 'rotation', 'sender', 'upload', 'version')
         for mod in pure:
             with open(os.path.join(support.ROOT, 'tokindle', mod + '.py'), encoding='utf-8') as f:
                 src = f.read()
