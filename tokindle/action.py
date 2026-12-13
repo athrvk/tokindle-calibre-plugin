@@ -33,9 +33,9 @@ import threading
 import time
 import traceback
 
-from qt.core import QMenu, QTimer, QToolButton
+from qt.core import QMenu, QTimer, QToolButton, QUrl
 
-from calibre.gui2 import Dispatcher, error_dialog
+from calibre.gui2 import Dispatcher, error_dialog, open_url
 from calibre.gui2.actions import InterfaceAction
 from calibre.gui2.threaded_jobs import ThreadedJob
 
@@ -52,7 +52,11 @@ from .messages import describe_error, is_token_revoked, success_message
 from .meta import build_meta
 from .rotation import is_current, settle, start_ask
 from .sender import after_failure, job_outcome, keeps_session, probe, run_item
+from .update import (
+    API_BASE as UPDATE_API, checked_at, fetch_latest, is_due, is_newer, release_page,
+)
 from .upload import format_mb
+from .version import version_string
 
 CONVERSION_TIMEOUT = 30 * 60
 TICK_MS = 15000
@@ -205,6 +209,8 @@ class ToKindleAction(InterfaceAction):
         self.gui.book_converted.connect(self.on_book_converted)
         self.refreshing = False
         self.menu_dirty = False
+        self.update_dispatcher = Dispatcher(self.update_answered)
+        self.checking_update = False
 
         self.tick_timer = QTimer(self)
         self.tick_timer.setInterval(TICK_MS)
@@ -241,6 +247,7 @@ class ToKindleAction(InterfaceAction):
         self.outbox.clear_hold()  # Calibre start: try at once
         self.report_batches()
         self.kick()
+        self.look_for_update()
 
     def watch_network(self):
         """Wake the runner when Qt says the network is back (a hint only)."""
@@ -343,7 +350,64 @@ class ToKindleAction(InterfaceAction):
             ac.triggered.connect(lambda checked=False: self.refresh_devices(report=True))
         ac = m.addAction('Settings...')
         ac.triggered.connect(self.show_settings)
+        new = prefs['update_version']
+        if is_newer(new, version_string()):
+            ac = m.addAction('Update to %s...' % new)
+            ac.triggered.connect(lambda checked=False: self.open_release(new))
         self.menu_dirty = False
+
+    # A newer version of the plugin (update.py)
+
+    def look_for_update(self):
+        if self.quitting or self.checking_update or not prefs['update_check'] or \
+                not is_due(prefs['update_checked'], time.time()):
+            return
+        self.checking_update = True
+        settings = connection_settings()
+        dispatcher = self.update_dispatcher
+
+        def worker():
+            try:
+                new, failed = fetch_latest(make_client(settings, token='', api_base=UPDATE_API,
+                                                       timeout=20)), False
+            except Exception:
+                new, failed = None, True  # offline, or GitHub said no: later
+            dispatcher(new, failed)
+        threading.Thread(target=worker, name='toKindle update check', daemon=True).start()
+
+    def update_answered(self, new, failed):
+        self.checking_update = False
+        if self.quitting:
+            return
+        prefs['update_checked'] = checked_at(time.time(), failed)
+        if failed:
+            return
+        prefs['update_version'] = new or ''
+        if self.menu.isVisible():
+            self.menu_dirty = True
+        else:
+            self.rebuild_menu()
+        if prefs['update_check'] and is_newer(new, version_string()) and \
+                prefs['update_told'] != new:
+            prefs['update_told'] = new
+            self.tell_update(new)
+
+    def tell_update(self, new):
+        from qt.core import QMessageBox
+        box = QMessageBox(QMessageBox.Icon.Information, 'toKindle', (
+            'Version %s of the toKindle plugin is available. You have %s.\n\n'
+            'Download the zip file, then open Preferences, Plugins, Load plugin from file, '
+            'and restart Calibre. Your connection and settings stay.' % (new, version_string())),
+            QMessageBox.StandardButton.Close, self.gui)
+        page = box.addButton('Open the download page', QMessageBox.ButtonRole.AcceptRole)
+        box.setModal(False)
+        box.buttonClicked.connect(lambda button: button is page and self.open_release(new))
+        self.error_dialogs = [x for x in self.error_dialogs if x.isVisible()] + [box]
+        box.show()
+
+    @staticmethod
+    def open_release(version):
+        open_url(QUrl(release_page(version)))
 
     # Device list
 
@@ -531,6 +595,7 @@ class ToKindleAction(InterfaceAction):
             self.report_batches()
         self.check_conversions()
         self.kick()
+        self.look_for_update()
 
     def watchdog(self):
         """Close a job stopped in the Jobs panel whose callback never comes.

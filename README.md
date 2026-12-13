@@ -67,12 +67,14 @@ Limits are set by your toKindle plan (free: 2 sends a day, 20 MB per file; premi
 
 - **Default device**: where the button sends. "Account default" uses the default set on tokindle.in.
 - **Always convert to EPUB**.
+- **Tell me when a newer version of this plugin is available** (advanced, on). The plugin asks GitHub once a day and shows one message for each new version. It never installs anything by itself.
 - **Server address** (advanced): locked. Leave it as it is unless toKindle support asks you to change it. **Change...** shows a warning first, saving another address asks again, and **Use default** puts it back. It must start with `https://`. Changing it disconnects this computer.
 
 ## Privacy and security
 
 - All traffic is HTTPS with certificate checks on. The plugin never falls back to an unchecked connection.
 - Calibre's proxy settings are used.
+- The daily look for a newer version goes to GitHub (`api.github.com`). It sends the plugin's and Calibre's version, and nothing about your account, your computer's name or your books. You can turn it off in the settings.
 - The token is never written to logs.
 - The token replaces itself about once a month while you use the plugin, when the toKindle server asks for it. You notice nothing. The old token stops working a day after the new one is first used, so an old copy of your settings file is of little use to anyone. The new token is used only after the plugin has checked that it was saved, so a lost connection or a full disk does not disconnect you.
 - If an old token is used again later, toKindle cannot tell you from a thief. It stops the connection and tells you by email. This can also happen when you restore an old backup of Calibre's settings, or use the same settings on a second computer. In that case click **Connect again...** in the plugin's settings. Connect each computer by itself instead of copying the settings.
@@ -80,7 +82,7 @@ Limits are set by your toKindle plan (free: 2 sends a day, 20 MB per file; premi
 
 ## Development
 
-Pure-Python logic (no Calibre imports) lives in `tokindle/`: `formats.py`, `filename.py`, `meta.py`, `client.py`, `upload.py` (upload sessions), `retry.py` (what to retry), `rotation.py` (the token replacing itself), `outbox.py` (the persistent queue), `sender.py` (one outbox item), `pairing.py`, `messages.py`, `devices.py`. Calibre glue: `__init__.py`, `action.py`, `config.py`, `outbox_window.py`.
+Pure-Python logic (no Calibre imports) lives in `tokindle/`: `formats.py`, `filename.py`, `meta.py`, `client.py`, `upload.py` (upload sessions), `retry.py` (what to retry), `rotation.py` (the token replacing itself), `update.py` (is there a newer version), `outbox.py` (the persistent queue), `sender.py` (one outbox item), `pairing.py`, `messages.py`, `devices.py`. Calibre glue: `__init__.py`, `action.py`, `config.py`, `outbox_window.py`.
 
 ```sh
 python -m unittest discover -s tests     # unit tests, plain Python 3.8+
@@ -92,5 +94,5 @@ python build.py                          # writes dist/tokindle-calibre-<version
 
 ## Status
 
-Version 0.1.3: the connection's token replaces itself about once a month. Version 0.1.2: the plugin can now be listed in Calibre's plugin index (no change in behaviour). Version 0.1.1: the toolbar button now goes right after View. Manual test plan: connect through the browser; send EPUB, PDF, AZW3, CBZ and DOCX (converted) books, a Russian-titled book, a DRM sample (refused), an oversize file (refused) and a failed conversion; check the book shows "on device" in Calibre's wireless device view. Outbox: press **Stop** in the Jobs panel during an upload, during a "retrying in 20 s" wait, and during the export of a large book; each time the book must show as cancelled in the outbox and the next book must start. Also: close Calibre during an upload and reopen it (the upload continues); pull the network cable during an upload (waits, then continues); a server with KOReader delivery off (one message, books wait).
+Version 0.1.4: the button follows the default e-reader set on tokindle.in, and the plugin says when a newer version is available. Version 0.1.3: the connection's token replaces itself about once a month. Version 0.1.2: the plugin can now be listed in Calibre's plugin index (no change in behaviour). Version 0.1.1: the toolbar button now goes right after View. Manual test plan: connect through the browser; send EPUB, PDF, AZW3, CBZ and DOCX (converted) books, a Russian-titled book, a DRM sample (refused), an oversize file (refused) and a failed conversion; check the book shows "on device" in Calibre's wireless device view. Outbox: press **Stop** in the Jobs panel during an upload, during a "retrying in 20 s" wait, and during the export of a large book; each time the book must show as cancelled in the outbox and the next book must start. Also: close Calibre during an upload and reopen it (the upload continues); pull the network cable during an upload (waits, then continues); a server with KOReader delivery off (one message, books wait).
 

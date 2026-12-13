@@ -43,6 +43,12 @@ prefs.defaults['devices'] = []
 prefs.defaults['devices_fetched_at'] = 0
 prefs.defaults['default_device_id'] = ''
 prefs.defaults['always_epub'] = False
+# The daily look for a newer plugin version (update.py): when it was made,
+# the version it found, and the version the user was last told about.
+prefs.defaults['update_check'] = True
+prefs.defaults['update_checked'] = 0
+prefs.defaults['update_version'] = ''
+prefs.defaults['update_told'] = ''
 # True once the action was put in the main toolbar and the book list menu
 # on the first start (placement.py); never placed again after that.
 prefs.defaults['placed_once'] = False
@@ -425,6 +431,11 @@ class ConfigWidget(QWidget):
         arow.addWidget(self.default_base_button)
         fl.addRow('Server address:', arow)
         self._sync_base_buttons()
+        self.update_check = QCheckBox('Tell me when a newer version of this plugin is available')
+        self.update_check.setToolTip('Asks GitHub once a day. Nothing about you or your books '
+                                     'is sent.')
+        self.update_check.setChecked(bool(prefs['update_check']))
+        fl.addRow(self.update_check)
         l.addWidget(g)
 
         foot = QLabel(NOT_AFFILIATED)
@@ -567,6 +578,7 @@ class ConfigWidget(QWidget):
 
     def save_settings(self):
         prefs['always_epub'] = self.always_epub.isChecked()
+        prefs['update_check'] = self.update_check.isChecked()
         prefs['default_device_id'] = self.device_box.currentData() or ''
 
 
