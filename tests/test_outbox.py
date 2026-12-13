@@ -308,7 +308,7 @@ class Finishing(Base):
         a = self.add()
         self.ob.update(a, upload_id='upZ')
         self.ob.finish_cancelled(a)
-        self.ob.clear_sent()
+        self.ob.clear_finished()
         self.assertEqual(self.open().owner_of_upload('upZ'), {'id': None, 'state': O.CANCELLED})
         self.assertIsNone(self.ob.owner_of_upload('other'))
 
@@ -331,12 +331,27 @@ class Finishing(Base):
         self.assertEqual(self.ob.expire(), [])
         self.assertEqual(saves, [])
 
-    def test_clear_sent(self):
+    def test_clear_finished(self):
         a, b, c = self.add('A'), self.add('B'), self.add('C')
+        d, e, f = self.add('D'), self.add('E', state=O.CONVERTING), self.add('F')
         self.ob.finish_sent(a, {})
         self.ob.finish_cancelled(b)
-        self.ob.clear_sent()
-        self.assertEqual([i['id'] for i in self.ob.items], [c])
+        self.ob.finish_failed(c, 'No usable format.')
+        self.ob.start(d)
+        self.ob.clear_finished()
+        self.assertEqual([i['id'] for i in self.ob.items], [d, e, f])
+        self.assertEqual([i['title'] for i in self.open().items], ['D', 'E', 'F'])
+
+    def test_clearing_a_failed_book_drops_its_copy_and_session(self):
+        a, b = self.add('A'), self.add('B')
+        for iid, up in ((a, 'upA'), (b, 'upB')):
+            self.give_copy(iid)
+            self.ob.update(iid, upload_id=up, sha256='s', session_sha='s', size=100)
+        self.ob.finish_failed(a, 'quota', keep_session=True)
+        self.assertEqual(self.ob.clear_finished(), ['upA'])
+        self.assertEqual(os.listdir(self.ob.files), [self.ob.get(b)['copy']])
+        self.assertEqual(self.ob.owner_of_upload('upA'), {'id': None, 'state': O.CANCELLED})
+        self.assertEqual(self.ob.owner_of_upload('upB')['id'], b)
 
 
 class Batches(Base):

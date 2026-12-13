@@ -817,6 +817,11 @@ class ToKindleAction(InterfaceAction):
             self.drop_pending(iid)
         self.report_batches()
 
+    def clear_finished(self):
+        """Clear finished in the outbox window."""
+        for upload_id in self.outbox.clear_finished():
+            self.delete_session(upload_id)
+
     def resend_items(self, iids):
         """D25: send books the e-reader already downloaded again anyway."""
         done = self.outbox.resend(list(iids))

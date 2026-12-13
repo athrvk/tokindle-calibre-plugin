@@ -1,5 +1,5 @@
 """The outbox window (D23): every book waiting, sending, sent or failed,
-with Retry, Cancel and Clear sent. Opened from the toKindle menu.
+with Retry, Cancel and Clear finished. Opened from the toKindle menu.
 """
 
 from qt.core import (
@@ -48,9 +48,10 @@ class OutboxWindow(QDialog):
                                       'downloaded them in the last 24 hours (counts as a new '
                                       'send)')
         self.resend_button.clicked.connect(self.resend)
-        self.clear_button = QPushButton('Clear &sent', self)
-        self.clear_button.setToolTip('Remove sent and cancelled books from this list')
-        self.clear_button.clicked.connect(self.clear_sent)
+        self.clear_button = QPushButton('Clear &finished', self)
+        self.clear_button.setToolTip('Remove sent, failed and cancelled books from this list. '
+                                     'Books still waiting or sending stay.')
+        self.clear_button.clicked.connect(self.clear_finished)
         for b in (self.retry_button, self.resend_button, self.cancel_button, self.clear_button):
             row.addWidget(b)
         row.addStretch(1)
@@ -97,6 +98,7 @@ class OutboxWindow(QDialog):
         elif active:
             text += ' Books are sent one at a time, also after Calibre restarts.'
         self.summary.setText(text)
+        self.clear_button.setEnabled(any(i['state'] in O.FINAL for i in items))
         self.update_buttons()
 
     def chosen(self):
@@ -126,6 +128,6 @@ class OutboxWindow(QDialog):
             self.action.cancel_item(iid)
         self.refresh()
 
-    def clear_sent(self):
-        self.action.outbox.clear_sent()
+    def clear_finished(self):
+        self.action.clear_finished()
         self.refresh()

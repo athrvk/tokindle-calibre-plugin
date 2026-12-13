@@ -583,16 +583,24 @@ class Outbox(object):
                 return False, None
         return False, self.finish_cancelled(item_id)
 
-    def clear_sent(self):
-        """Remove sent and cancelled items from the list."""
+    def clear_finished(self):
+        """Remove sent, cancelled and failed items from the list. Returns the
+        upload sessions kept for a Retry of the failed ones (to DELETE)."""
         def fn():
+            kept = []
             for i in self.items:
-                if i['state'] == CANCELLED and i.get('upload_id'):
+                if i['state'] not in FINAL:
+                    continue
+                if i['state'] != SENT and i.get('upload_id'):
                     self.stale_sessions = (self.stale_sessions + [i['upload_id']])[-50:]
-            self.items = [i for i in self.items if i['state'] not in (SENT, CANCELLED)]
+                if self.resumable(i):
+                    kept.append(i['upload_id'])
+                self._drop_copy(i)
+            self.items = [i for i in self.items if i['state'] not in FINAL]
             live_batches = set(i.get('batch') for i in self.items)
             self.batches = {k: v for k, v in self.batches.items() if k in live_batches}
-        self._mutate(fn)
+            return kept
+        return self._mutate(fn)
 
     # Batches: one click on Send to is one batch, reported once
 
