@@ -447,8 +447,7 @@ class ToKindleAction(InterfaceAction):
         else:
             self.rebuild_menu()
         if report:
-            self.gui.status_bar.show_message('toKindle: %d device(s) on your account'
-                                             % len(devices), 5000)
+            self.say('toKindle: %d device(s) on your account' % len(devices), 5000)
 
     def handle_api_error(self, exc, tokens=None):
         """Shared reaction to errors from any call. tokens: what it used."""
@@ -561,7 +560,7 @@ class ToKindleAction(InterfaceAction):
             msg = 'toKindle: %d book(s) added to the outbox for %s' % (queued, label)
             if held:
                 msg += '; waiting (%s), will continue automatically' % held[0].lower()
-            self.gui.status_bar.show_message(msg, 5000)
+            self.say(msg, 5000)
         self.report_batches()
         self.kick()
 
@@ -744,7 +743,7 @@ class ToKindleAction(InterfaceAction):
             return
         held = self.outbox.held()
         if held:
-            self.gui.status_bar.show_message(
+            self.say(
                 'toKindle: %s. %d book(s) waiting; will continue automatically.'
                 % (held[0], self.outbox.active_count()), 10000)
 
@@ -822,14 +821,14 @@ class ToKindleAction(InterfaceAction):
         """D25: send books the e-reader already downloaded again anyway."""
         done = self.outbox.resend(list(iids))
         if done:
-            self.gui.status_bar.show_message(
+            self.say(
                 'toKindle: sending %d book(s) again' % len(done), 5000)
             self.kick()
         return done
 
     def retry_item(self, iid):
         if not self.outbox.retry(iid):
-            self.gui.status_bar.show_message(
+            self.say(
                 'toKindle: this book has no format to send; select it and send it again.', 8000)
             return
         self.kick()
@@ -845,7 +844,7 @@ class ToKindleAction(InterfaceAction):
                 # D25: offer to send them again anyway (one dialog per batch).
                 self.offer_resend(fetched, kind, summary, details)
             elif kind == 'ok':
-                self.gui.status_bar.show_message(summary, 10000)
+                self.say(summary, 10000)
             elif kind == 'error':
                 d = error_dialog(self.gui, 'toKindle', summary, det_msg=details, show=False)
                 self.error_dialogs = [x for x in self.error_dialogs if x.isVisible()] + [d]
@@ -873,6 +872,10 @@ class ToKindleAction(InterfaceAction):
         self.error_dialogs = [x for x in self.error_dialogs if x.isVisible()] + [box]
         box.show()
 
+    def say(self, text, ms):
+        """One line in Calibre's status bar, never a desktop notification."""
+        self.gui.status_bar.show_message(text, ms, show_notification=False)
+
     def outbox_changed(self, live):
         self.ui_dirty = True
 
@@ -889,7 +892,7 @@ class ToKindleAction(InterfaceAction):
                 text = 'toKindle: sending %d of %d' % (n, total)
                 if size:
                     text += ', %s of %s MB' % (format_mb(done), format_mb(size))
-                self.gui.status_bar.show_message(text, 3000)
+                self.say(text, 3000)
         if self.menu_dirty and not self.menu.isVisible():
             self.rebuild_menu()
 
