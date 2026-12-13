@@ -96,6 +96,20 @@ class Persistence(Base):
         self.assertIsNone(self.open().get(a))
 
 
+class SentTo(Base):
+
+    def test_a_sent_book_names_the_e_reader_it_went_to(self):
+        a = self.add('A')
+        self.ob.update(a, label='KOReader: default device')
+        self.ob.finish_sent(a, {'device_id': 'b', 'device_name': 'Kindle'})
+        self.assertEqual(self.ob.get(a)['label'], 'KOReader: Kindle')
+
+    def test_an_answer_without_a_name_keeps_the_label(self):
+        a = self.add('A')
+        self.ob.finish_sent(a, {'device_id': 'b', 'device_name': None})
+        self.assertEqual(self.ob.get(a)['label'], 'KOReader: Kobo')
+
+
 class Scheduling(Base):
 
     def test_fifo_and_copy_first(self):

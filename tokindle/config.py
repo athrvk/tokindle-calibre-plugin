@@ -24,7 +24,7 @@ from .client import (
     DEFAULT_API_BASE, Aborted, ApiClient, ConnectionSettings, InsecureUrl, check_api_base,
     make_ssl_context,
 )
-from .devices import default_device
+from .devices import default_device, find_device
 from .devname import cached_computer_name as friendly_computer_name
 from .messages import describe_error
 from .pairing import adopt_api_base, run_pairing
@@ -568,6 +568,11 @@ class ConfigWidget(QWidget):
     def save_settings(self):
         prefs['always_epub'] = self.always_epub.isChecked()
         prefs['default_device_id'] = self.device_box.currentData() or ''
+
+
+def chosen_device():
+    """The e-reader picked in the plugin settings, or None: the account's default."""
+    return find_device(prefs['devices'] or [], prefs['default_device_id'])
 
 
 def chosen_default_device():

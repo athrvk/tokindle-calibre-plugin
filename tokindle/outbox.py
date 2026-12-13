@@ -34,6 +34,8 @@ import threading
 import time
 import uuid
 
+from .devices import device_label
+
 VERSION = 1
 
 CONVERTING = 'converting'
@@ -374,6 +376,8 @@ class Outbox(object):
             i = self._find(item_id)
             i.update(state=SENT, result=result, finished=self.clock(), error='',
                      force_resend=False)
+            if result.get('device_name'):
+                i['label'] = device_label({'name': result['device_name']})
             self._drop_copy(i)
             self.hold = {'until': 0.0, 'reason': '', 'level': 0}
         self._mutate(fn)

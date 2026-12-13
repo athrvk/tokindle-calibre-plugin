@@ -1,7 +1,9 @@
 import unittest
 
 import support  # noqa: F401
-from tokindle.devices import cache_is_stale, default_device, device_label, find_device
+from tokindle.devices import (
+    cache_is_stale, default_device, default_moved, device_label, find_device,
+)
 
 DEVS = [
     {'id': 'a', 'name': 'Kobo Clara', 'isDefault': False},
@@ -25,14 +27,22 @@ class Devices(unittest.TestCase):
         self.assertIsNone(default_device([]))
         self.assertIsNone(default_device([dict(DEVS[0]), {'id': 'c', 'name': 'X'}]))
 
+    def test_default_moved(self):
+        # The book went to another e-reader than the saved list calls the default.
+        self.assertTrue(default_moved(DEVS, 'a'))
+        self.assertTrue(default_moved(DEVS, 'new'))
+        self.assertTrue(default_moved([], 'a'))
+        self.assertFalse(default_moved(DEVS, 'b'))
+        self.assertFalse(default_moved(DEVS, None))
+
     def test_label(self):
         self.assertEqual(device_label(DEVS[0]), 'KOReader: Kobo Clara')
         self.assertEqual(device_label(None), 'KOReader: default device')
 
     def test_stale(self):
         self.assertTrue(cache_is_stale(0, now=100))
-        self.assertFalse(cache_is_stale(100, now=200))
-        self.assertTrue(cache_is_stale(100, now=100 + 601))
+        self.assertFalse(cache_is_stale(100, now=150))
+        self.assertTrue(cache_is_stale(100, now=100 + 61))
 
 
 if __name__ == '__main__':

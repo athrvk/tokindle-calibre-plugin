@@ -43,10 +43,10 @@ from . import PLUGIN_NAME
 from . import outbox as O
 from .client import Aborted
 from .config import (
-    chosen_default_device, connection_settings, forget_connection, is_connected, keep_new_token,
-    make_client, outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
+    chosen_default_device, chosen_device, connection_settings, forget_connection, is_connected,
+    keep_new_token, make_client, outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
 )
-from .devices import cache_is_stale, device_label
+from .devices import cache_is_stale, default_moved, device_label
 from .formats import SERVER_FORMAT, NoUsableFormat, choose_format, guard_conversion
 from .messages import describe_error, is_token_revoked, success_message
 from .meta import build_meta
@@ -437,7 +437,8 @@ class ToKindleAction(InterfaceAction):
         if not is_connected():
             self.connect_now()
             return
-        self.send_to(chosen_default_device())
+        # Not the default of the saved list, which can be old (devices.py).
+        self.send_to(chosen_device())
 
     def send_to(self, device):
         if not is_connected():
@@ -638,9 +639,13 @@ class ToKindleAction(InterfaceAction):
                            cancel_set=cancel is not None and cancel.is_set(),
                            quitting=self.quitting)
         if what == 'sent':
-            self.outbox.finish_sent(iid, out.get('result') or {})
+            result = out.get('result') or {}
+            named = (self.outbox.get(iid) or {}).get('device_id')
+            self.outbox.finish_sent(iid, result)
             self.service_warned = False
             self.rotate_if_asked(tokens)  # before the next job starts
+            if not named and default_moved(prefs['devices'], result.get('device_id')):
+                self.refresh_devices()
         elif what == 'requeue':
             self.outbox.back_to_waiting(iid)
         elif what == 'cancelled':
