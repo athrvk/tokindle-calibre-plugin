@@ -15,6 +15,7 @@ import shutil
 import time
 
 from .client import Aborted, ApiError
+from .kindlemail import KINDLE_EMAIL, is_valid_kindle_email, mail_book, mail_headers, needs_kindle_email
 from .meta import build_session_headers, encode_meta, sha256_file
 from .outbox import FINAL
 from .retry import CONNECT, RETRY, Decision, backoff, classify
@@ -98,18 +99,27 @@ def resumed_session(item):
         item.get('session_sha') == item['sha256']
 
 
+def is_mail(item):
+    """An item for Send to Kindle email (kindlemail.py), not an e-reader."""
+    return (item or {}).get('dest') == KINDLE_EMAIL
+
+
 def run_item(outbox, item_id, client, exporter=None, notify=None, abort=None, log=None,
-             sleep=time.sleep, clock=time.monotonic):
+             sleep=time.sleep, clock=time.monotonic, kindle_email=None):
     """Export (if needed) and upload one item. Returns a dict:
 
     {'state': 'sent', 'result': SendResult dict}
     {'state': 'waiting', 'delay': s, 'reason': text, 'family': f,
     }                                                     (long wait: end job)
     Raises Aborted, or the error that ends the item (see retry.classify).
+    A Kindle email item (is_mail) is posted to /v1/kindle-mail to
+    kindle_email instead, and never opens an upload session.
     """
     say = log or (lambda msg: None)
     item = outbox.get(item_id)
     title, label = item['title'], item.get('label') or 'your e-reader'
+    if is_mail(item) and not is_valid_kindle_email(kindle_email):
+        raise needs_kindle_email()
 
     def tell(frac, text):
         if notify is not None:
@@ -146,6 +156,16 @@ def run_item(outbox, item_id, client, exporter=None, notify=None, abort=None, lo
             tell(done / float(size), 'Sending \'%s\' to %s: %s' % (title, label, status))
 
     tell(0.0, 'Sending \'%s\' to %s: connecting' % (title, label))
+    if is_mail(item):
+        try:
+            result = mail_book(client, path, size, mail_headers(item, kindle_email),
+                               progress=progress, abort=abort, log=say,
+                               level=outbox.hold_level, sleep=sleep, clock=clock)
+        except Deferred as d:
+            return {'state': 'waiting', 'delay': d.delay, 'reason': wait_reason(d.exc),
+                    'family': d.decision.family}
+        tell(1.0, 'Emailed \'%s\' to %s' % (title, label))
+        return {'state': 'sent', 'result': result}
     try:
         result = upload_book(
             client, path, size, headers_for(item), progress=progress, abort=abort, log=say,
@@ -210,7 +230,10 @@ def probe(outbox, item_id, client, rand=None):
     """
     item = outbox.get(item_id)
     try:
-        if item and item.get('copy') and item.get('sha256'):
+        if is_mail(item):
+            # Never an upload session for a Kindle email item.
+            client.get_kindle_mail()
+        elif item and item.get('copy') and item.get('sha256'):
             # Idempotent: opens (or finds) this book's session; the job
             # then gets the same session back.
             status, data = client.create_upload(headers_for(item))

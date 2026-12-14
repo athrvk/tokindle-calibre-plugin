@@ -480,18 +480,29 @@ class ApiClient(object):
         NetworkError, CertificateError, or Aborted when abort is set.
         progress(sent_in_this_piece) is called as bytes go out.
         """
+        return self._stream('PUT', self._upload_path(upload_id), path, offset, length, {
+            'Content-Type': 'application/offset+octet-stream',
+            'Upload-Offset': str(int(offset)),
+        }, progress, abort)
+
+    def _stream(self, method, full_path, path, offset, length, extra, progress, abort):
+        """Send bytes offset..offset+length of a file as the request body.
+
+        Returns (status, data) for a 2xx answer; raises ApiError (early=True
+        when the server answered before the whole body was sent),
+        NetworkError, CertificateError or Aborted.
+        """
         send_error = None
 
         def once(headers):
             nonlocal send_error
             send_error = None
-            headers['Content-Type'] = 'application/offset+octet-stream'
+            headers.update(extra)
             headers['Content-Length'] = str(int(length))
-            headers['Upload-Offset'] = str(int(offset))
             conn = self._connection()
             try:
                 try:
-                    conn.putrequest('PUT', self._upload_path(upload_id), skip_accept_encoding=True)
+                    conn.putrequest(method, full_path, skip_accept_encoding=True)
                     for k, v in headers.items():
                         conn.putheader(k, v)
                     conn.endheaders()
@@ -566,6 +577,35 @@ class ApiClient(object):
             if e.status != 404:
                 raise
         return True
+
+    # Send to Kindle email (routes/v1/kindleMail.mjs, sender token)
+
+    def get_kindle_mail(self):
+        """GET /v1/kindle-mail: the account's saved Kindle address and this
+        user's limits, as the server's JSON object (see kindlemail.parse_limits)."""
+        status, data = self.request_json('GET', '/v1/kindle-mail')
+        if status != 200 or not isinstance(data, dict):
+            raise ProtocolError('kindle-mail: unexpected reply (HTTP %d)' % status)
+        return data
+
+    def send_kindle_mail(self, path, size, headers, progress=None, abort=None):
+        """POST /v1/kindle-mail with the whole file as the body.
+
+        headers: from kindlemail.mail_headers. Only 202 {accepted: true}
+        counts: anything else that looks like success raises ProtocolError,
+        so a book is never reported as emailed when it was not. Returns
+        {'emailed': True, 'remaining_today', 'daily_limit'}.
+        """
+        extra = dict(headers, **{'Content-Type': 'application/octet-stream'})
+        status, data = self._stream('POST', self.base_path + '/v1/kindle-mail', path, 0, size,
+                                    extra, progress, abort)
+        if status != 202 or not isinstance(data, dict) or data.get('accepted') is not True:
+            raise ProtocolError('kindle-mail: unexpected reply (HTTP %d)' % status)
+
+        def count(v):
+            return v if isinstance(v, int) and not isinstance(v, bool) else None
+        return {'emailed': True, 'remaining_today': count(data.get('remainingToday')),
+                'daily_limit': count(data.get('dailyLimit'))}
 
     def _upload_path(self, upload_id, full=True):
         path = '/v1/uploads/' + quote(str(upload_id), safe='')

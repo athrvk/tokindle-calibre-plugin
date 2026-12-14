@@ -48,6 +48,82 @@ def success_message(result, device_label=None):
     return text
 
 
+class _Result(object):
+    """Attribute view of a saved result dict for success_message."""
+
+    def __init__(self, d):
+        self.duplicate = False
+        self.device_name = None
+        self.remaining_today = None
+        self.daily_limit = None
+        self.__dict__.update(d or {})
+
+
+def sent_message(result, label):
+    """Words for a sent outbox item, from its saved result dict."""
+    if (result or {}).get('emailed'):
+        return mail_sent_message()
+    return success_message(_Result(result), label)
+
+
+# Send to Kindle email: the design's wording ("Title. Body"), exact.
+
+MAIL_EMAILED = 'Emailed. Should reach your Kindle in a few minutes.'
+MAIL_DAILY_LIMIT = ("Daily limit. You've used today's %d free sends. Retry tomorrow or go "
+                    "Premium.")
+UPGRADE_URL = 'https://tokindle.in/app/plan'
+
+
+def mail_sent_message():
+    return MAIL_EMAILED
+
+
+def _mail_too_big_plan(exc):
+    """'free' or 'premium' for a too-big refusal, else None."""
+    if isinstance(exc, LocalError) and exc.code == 'too_large':
+        return getattr(exc, 'plan', 'free')
+    if isinstance(exc, ApiError) and exc.status == 413:
+        from .kindlemail import FREE_MAX_MB, MIB
+        mb = exc.payload.get('maxBytes') if isinstance(exc.payload, dict) else None
+        if isinstance(mb, int) and not isinstance(mb, bool) and mb > FREE_MAX_MB * MIB:
+            return 'premium'
+        return 'free'
+    return None
+
+
+def describe_mail_error(exc, fmt=None):
+    """(summary, details) for a failed Kindle email send."""
+    from .kindlemail import needs_kindle_email, too_big
+    details = str(exc)
+    plan = _mail_too_big_plan(exc)
+    if plan is not None:
+        return (str(too_big(plan)), '' if isinstance(exc, LocalError) else details)
+    if isinstance(exc, ApiError):
+        s, code = exc.status, exc.code
+        if s == 429 and code == 'quota':
+            limit = exc.payload.get('dailyLimit') if isinstance(exc.payload, dict) else None
+            if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+                limit = 2
+            return (MAIL_DAILY_LIMIT % limit, details)
+        if s == 400 and code == 'bad_kindle_email':
+            return (str(needs_kindle_email()), details)
+        if s == 400 and code == 'drm':
+            return describe_error(ApiError(422, 'drm'), 'your Kindle', fmt)[0], details
+        if s == 400 and code == 'unsupported':
+            return ('toKindle cannot email this file type. Only EPUB and PDF are emailed.',
+                    details)
+    return describe_error(exc, 'your Kindle')
+
+
+def mail_action(exc):
+    """The button the failure message offers: 'upgrade', 'retry' or None."""
+    if _mail_too_big_plan(exc) == 'free':
+        return 'upgrade'
+    if isinstance(exc, ApiError) and exc.status == 429 and exc.code == 'quota':
+        return 'retry'
+    return None
+
+
 def is_token_revoked(exc):
     return isinstance(exc, ApiError) and exc.status == 401 and exc.code == 'token_revoked'
 

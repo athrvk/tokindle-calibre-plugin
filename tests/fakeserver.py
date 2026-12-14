@@ -128,6 +128,92 @@ def reply(status, payload=None):
     return lambda handler, body: (status, payload)
 
 
+class KindleMail(object):
+    """A stateful model of GET and POST /v1/kindle-mail (Calibre to Kindle
+    email, server routes/v1/kindleMail.mjs).
+
+    mails lists what was mailed: (address, body, meta). A repeated
+    Idempotency-Key answers 202 again without a second mail; the same key
+    with other bytes is refused. faults are one-shot, used in order:
+        ('post', status, payload[, headers])  answer the next POST with this
+        ('lose_reply',)                       mail the next POST, then drop
+    """
+
+    MIB = 1024 * 1024
+
+    def __init__(self, api, saved=None, premium=False, daily_limit=2,
+                 approved='toKindle@icloud.com'):
+        self.api = api
+        self.saved = saved
+        self.premium = premium
+        self.max_bytes = (10 if premium else 3) * self.MIB
+        self.daily_limit = None if premium else daily_limit
+        self.used = 0
+        self.approved = approved
+        self.keys = {}
+        self.mails = []
+        self.faults = []
+        # Chained after an UploadSessions model made earlier on the same api.
+        self.next = api.dynamic
+        api.dynamic = self.handle
+
+    def _fault(self, kind):
+        for f in self.faults:
+            if f[0] == kind:
+                self.faults.remove(f)
+                return f
+        return None
+
+    def _remaining(self):
+        return None if self.daily_limit is None else max(0, self.daily_limit - self.used)
+
+    def handle(self, method, path, headers, body):
+        import hashlib
+        import re
+        if path != '/v1/kindle-mail':
+            return self.next(method, path, headers, body) if self.next else None
+        if method == 'GET':
+            return 200, {'kindleEmail': self.saved, 'plan': 'premium' if self.premium else 'free',
+                         'maxBytes': self.max_bytes, 'formats': ['epub', 'pdf'],
+                         'dailyLimit': self.daily_limit, 'remainingToday': self._remaining(),
+                         'approvedSender': self.approved}
+        if method != 'POST':
+            return None
+        f = self._fault('post')
+        if f:
+            return f[1], f[2], (f[3] if len(f) > 3 else {})
+        key = headers.get('Idempotency-Key') or ''
+        if not re.match(r'^[A-Za-z0-9._:-]{1,128}$', key):
+            return 400, {'error': 'bad_request', 'message': 'Idempotency-Key is required'}
+        sha = (headers.get('X-Upload-Sha256') or '').lower()
+        if key in self.keys:
+            if self.keys[key] != sha:
+                return 400, {'error': 'bad_request',
+                             'message': 'this Idempotency-Key was used for another file'}
+            return 202, {'accepted': True, 'dailyLimit': self.daily_limit,
+                         'remainingToday': self._remaining()}
+        address = (headers.get('X-Kindle-Email') or self.saved or '').strip().lower()
+        if not re.match(r'^[a-z0-9._%+-]+@kindle\.com$', address):
+            return 400, {'error': 'bad_kindle_email', 'message': 'enter your Kindle email'}
+        if int(headers.get('Content-Length') or 0) > self.max_bytes:
+            return 413, {'error': 'too_large', 'message': 'too large', 'maxBytes': self.max_bytes}
+        if self.daily_limit is not None and self.used >= self.daily_limit:
+            return 429, {'error': 'quota', 'message': 'quota', 'dailyLimit': self.daily_limit,
+                         'resetAt': '2099-01-01T00:00:00Z',
+                         'upgradeUrl': 'https://tokindle.in/app/plan'}
+        if hashlib.sha256(body).hexdigest() != sha:
+            return 400, {'error': 'hash_mismatch', 'message': 'the file changed on the way'}
+        self.keys[key] = sha
+        self.used += 1
+        self.mails.append((address, body, headers.get('X-Meta')))
+        if self.saved is None:
+            self.saved = address
+        if self._fault('lose_reply'):
+            return 'drop', None
+        return 202, {'accepted': True, 'dailyLimit': self.daily_limit,
+                     'remainingToday': self._remaining()}
+
+
 class UploadSessions(object):
     """A stateful model of the upload-session routes (contract "Wave 2").
 

@@ -230,7 +230,8 @@ class Outbox(object):
 
     def add(self, batch, title, state=QUEUED, **fields):
         """Add one book. fields: library_id, book_id, fmt, device_id, label,
-        size_estimate, error, details."""
+        size_estimate, error, details, dest ('kindle-email' for Send to
+        Kindle email; None, or absent in older files, for an e-reader)."""
         return self._mutate(lambda: self._add(batch, title, state, fields))
 
     def _add(self, batch, title, state, fields):
@@ -242,8 +243,8 @@ class Outbox(object):
             'book_id': None, 'fmt': None, 'device_id': None, 'label': '',
             'size_estimate': None, 'size': None, 'sha256': None, 'meta': None,
             'copy': None, 'upload_id': None, 'session_sha': None, 'tried_for': 0,
-            'force_resend': False,
-            'priority': False, 'error': '',
+            'force_resend': False, 'dest': None,
+            'priority': False, 'error': '', 'action': None,
             'details': '', 'result': None, 'tries': 0,
         }
         item.update(fields)
@@ -721,6 +722,8 @@ def status_text(item, live, held):
         return 'Failed: %s' % item.get('error')
     if state == SENT:
         r = item.get('result') or {}
+        if r.get('emailed'):
+            return 'Emailed'
         if r.get('duplicate') and r.get('state') == 'delivered':
             return ('Not sent again: the e-reader already downloaded it in the last 24 h '
                     '(use Send again anyway)')
