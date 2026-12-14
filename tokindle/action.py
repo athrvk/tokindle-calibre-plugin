@@ -43,15 +43,22 @@ from . import PLUGIN_NAME
 from . import outbox as O
 from .client import Aborted
 from .config import (
-    chosen_default_device, chosen_device, connection_settings, forget_connection, is_connected,
-    keep_new_token, make_client, outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
+    KindleEmailDialog, approved_sender_line, chosen_default_device, chosen_device,
+    connection_settings, forget_connection, is_connected, keep_new_token, kindle_is_default,
+    make_client, outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
 )
 from .devices import cache_is_stale, default_moved, device_label
 from .formats import SERVER_FORMAT, NoUsableFormat, choose_format, guard_conversion
-from .messages import describe_error, is_token_revoked, success_message
+from .kindlemail import (
+    KINDLE_EMAIL, LABEL as KINDLE_LABEL, choose_kindle_format, guard_kindle_conversion,
+    is_valid_kindle_email, parse_limits,
+)
+from .messages import (
+    UPGRADE_URL, describe_error, describe_mail_error, is_token_revoked, mail_action, sent_message,
+)
 from .meta import build_meta
 from .rotation import is_current, settle, start_ask
-from .sender import after_failure, job_outcome, keeps_session, probe, run_item
+from .sender import after_failure, is_mail, job_outcome, keeps_session, probe, run_item
 from .update import (
     API_BASE as UPDATE_API, checked_at, fetch_latest, is_due, is_newer, release_page,
 )
@@ -128,8 +135,11 @@ def _outbox_job(outbox, item_id, db, settings, cancel, ctx, notifications, abort
     client = make_client(settings)
     ctx['tokens'] = client.tokens  # what the server says about them, for job_done
     try:
+        # The Kindle address comes from the settings snapshot, whose repr
+        # (shown in a failed job's log) hides it.
         out = run_item(outbox, item_id, client, exporter=exporter, notify=notify,
-                       abort=_EitherEvent(abort, cancel), log=log)
+                       abort=_EitherEvent(abort, cancel), log=log,
+                       kindle_email=settings.get('kindle_email'))
     except Aborted:
         if job is not None:
             job.description = 'toKindle: "%s": cancelled' % ctx.get('title')
@@ -153,21 +163,6 @@ def _log_error(text):
 
 def _lower_first(text):
     return text[:1].lower() + text[1:] if text else text
-
-
-class _Result(object):
-    """Attribute view of SendResult.to_dict() for messages.success_message."""
-
-    def __init__(self, d):
-        self.duplicate = False
-        self.device_name = None
-        self.remaining_today = None
-        self.daily_limit = None
-        self.__dict__.update(d or {})
-
-
-def sent_message(result, label):
-    return success_message(_Result(result), label)
 
 
 class ToKindleAction(InterfaceAction):
@@ -325,23 +320,28 @@ class ToKindleAction(InterfaceAction):
         connected = is_connected()
         devices = prefs['devices'] or []
         if connected:
-            default = chosen_default_device()
-            top = m.addAction('Send to %s' % device_label(default))
+            if kindle_is_default():
+                top = m.addAction('Send to %s' % KINDLE_LABEL)
+            else:
+                top = m.addAction('Send to %s' % device_label(chosen_default_device()))
             top.triggered.connect(self.send_to_default)
         else:
             top = m.addAction('Connect to toKindle...')
             top.triggered.connect(self.connect_now)
         sub = m.addMenu('Send to')
         if connected:
+            kindle = kindle_is_default()
             for d in devices:
-                ac = sub.addAction(device_label(d) + (' (default)' if d.get('isDefault') else ''))
+                ac = sub.addAction(device_label(d) + (
+                    ' (default)' if d.get('isDefault') and not kindle else ''))
                 ac.triggered.connect(lambda checked=False, dev=d: self.send_to(dev))
             if not devices:
                 ac = sub.addAction('No devices yet: pair one from KOReader')
                 ac.setEnabled(False)
         sub.addSeparator()
-        ke = sub.addAction('Kindle email (coming soon)')
-        ke.setEnabled(False)
+        ke = sub.addAction(KINDLE_LABEL + (' (default)' if kindle_is_default() else ''))
+        ke.setEnabled(connected)
+        ke.triggered.connect(self.send_to_kindle)
         m.addSeparator()
         ac = m.addAction(self.outbox_menu_text())
         ac.triggered.connect(self.show_outbox)
@@ -500,10 +500,52 @@ class ToKindleAction(InterfaceAction):
         if not is_connected():
             self.connect_now()
             return
+        if kindle_is_default():
+            self.send_to_kindle()
+            return
         # Not the default of the saved list, which can be old (devices.py).
         self.send_to(chosen_device())
 
-    def send_to(self, device):
+    def send_to_kindle(self):
+        if not is_connected():
+            self.connect_now()
+            return
+        if not list(self.gui.library_view.get_selected_ids()):
+            error_dialog(self.gui, 'toKindle', 'Select one or more books first.', show=True)
+            return
+        if self.ensure_kindle_email():
+            self.send_to(None, kindle=True)
+
+    def ensure_kindle_email(self):
+        """The plugin's Kindle address, filled from the account the first
+        time, else asked for ("Your Kindle email"). False when cancelled."""
+        if is_valid_kindle_email(prefs['kindle_email']):
+            return True
+        from qt.core import QApplication, Qt
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        tokens = None
+        try:
+            client = make_client(timeout=20)
+            tokens = client.tokens
+            limits = parse_limits(client.get_kindle_mail())
+        except Exception as e:
+            limits = None
+            self.handle_api_error(e, tokens)
+        finally:
+            QApplication.restoreOverrideCursor()
+            if tokens is not None:
+                settle(prefs, tokens)
+        if limits is not None:
+            prefs['kindle_approved_sender'] = limits['approved_sender']
+            if limits['kindle_email']:
+                prefs['kindle_email'] = limits['kindle_email']
+                return True
+        if not is_connected():
+            return False  # the GET found the connection revoked
+        d = KindleEmailDialog(self.gui)
+        return d.exec() == d.DialogCode.Accepted
+
+    def send_to(self, device, kindle=False):
         if not is_connected():
             self.connect_now()
             return
@@ -511,7 +553,7 @@ class ToKindleAction(InterfaceAction):
         if not ids:
             error_dialog(self.gui, 'toKindle', 'Select one or more books first.', show=True)
             return
-        label = device_label(device)
+        label = KINDLE_LABEL if kindle else device_label(device)
         device_id = device['id'] if device else None
         legacy_db = self.gui.current_db
         db = legacy_db.new_api
@@ -523,6 +565,8 @@ class ToKindleAction(InterfaceAction):
         always_epub = bool(prefs['always_epub'])
         bid = self.outbox.new_batch(label)
         common = {'library_id': self.library_id(), 'device_id': device_id, 'label': label}
+        if kindle:
+            common['dest'] = KINDLE_EMAIL
         entries, convert = [], []
 
         def add(title, state, **fields):
@@ -532,10 +576,15 @@ class ToKindleAction(InterfaceAction):
             title = db.field_for('title', book_id) or 'Unknown'
             try:
                 available = db.formats(book_id)
-                choice = choose_format(available, always_epub, convertible)
+                if kindle:
+                    # EPUB or PDF as they are, anything else to EPUB.
+                    choice = choose_kindle_format(available, convertible)
+                    guard = guard_kindle_conversion
+                else:
+                    choice = choose_format(available, always_epub, convertible)
+                    guard = guard_conversion
                 if choice.convert:
-                    choice = guard_conversion(choice, available,
-                                              self.conversion_input(legacy_db, book_id))
+                    choice = guard(choice, available, self.conversion_input(legacy_db, book_id))
             except NoUsableFormat as e:
                 add(title, O.FAILED, book_id=book_id, error=str(e) + '.')
                 continue
@@ -704,7 +753,8 @@ class ToKindleAction(InterfaceAction):
                            quitting=self.quitting)
         if what == 'sent':
             result = out.get('result') or {}
-            named = (self.outbox.get(iid) or {}).get('device_id')
+            item = self.outbox.get(iid) or {}
+            named = item.get('device_id') or is_mail(item)
             self.outbox.finish_sent(iid, result)
             self.service_warned = False
             self.rotate_if_asked(tokens)  # before the next job starts
@@ -763,13 +813,19 @@ class ToKindleAction(InterfaceAction):
             self.outbox.hold_for(what[1], what[2])
             return
         self.handle_api_error(exc, tokens)
-        summary, details = describe_error(exc, item.get('label'), item.get('fmt'),
-                                          device_chosen=bool(item.get('device_id')))
+        mail = is_mail(item)
+        if mail:
+            summary, details = describe_mail_error(exc, item.get('server_fmt'))
+            self.outbox.update(iid, action=mail_action(exc))
+        else:
+            summary, details = describe_error(exc, item.get('label'), item.get('fmt'),
+                                              device_chosen=bool(item.get('device_id')))
         try:
             log = job.details
         except Exception:
             log = ''
-        keep = keeps_session(exc)
+        # Upload sessions belong to e-reader sends only.
+        keep = keeps_session(exc) and not mail
         self.outbox.finish_failed(iid, summary, '\n\n'.join(x for x in (details, log) if x),
                                   keep_session=keep)
         if what[0] == 'connect':
@@ -845,7 +901,18 @@ class ToKindleAction(InterfaceAction):
             kind, summary, details = self.outbox.batch_report(bid, sent_message)
             self.outbox.mark_reported(bid)
             fetched = self.outbox.delivered_in_batch(bid)
-            if fetched:
+            items = self.outbox.batch_items(bid)
+            failed = [i for i in items if i['state'] == O.FAILED]
+            emailed = [i for i in items if i['state'] == O.SENT and is_mail(i)]
+            if kind == 'error' and len(failed) == 1 and is_mail(failed[0]) and \
+                    failed[0].get('action'):
+                self.offer_mail_action(failed[0], summary, details)
+            elif kind == 'ok' and emailed and not prefs['kindle_sender_reminded']:
+                # Design: after the first accepted send, the approved-sender
+                # line once more, then never.
+                prefs['kindle_sender_reminded'] = True
+                self.remind_approved_sender(summary)
+            elif fetched:
                 # D25: offer to send them again anyway (one dialog per batch).
                 self.offer_resend(fetched, kind, summary, details)
             elif kind == 'ok':
@@ -876,6 +943,41 @@ class ToKindleAction(InterfaceAction):
         box.buttonClicked.connect(done)
         self.error_dialogs = [x for x in self.error_dialogs if x.isVisible()] + [box]
         box.show()
+
+    def _box(self, icon, text, details=''):
+        from qt.core import QMessageBox
+        box = QMessageBox(icon, 'toKindle', text, QMessageBox.StandardButton.Close, self.gui)
+        if details:
+            box.setDetailedText(details)
+        box.setModal(False)
+        self.error_dialogs = [x for x in self.error_dialogs if x.isVisible()] + [box]
+        return box
+
+    def offer_mail_action(self, item, summary, details):
+        """A failed Kindle email with the design's button: Upgrade (too
+        big on the free plan) or Retry (daily limit)."""
+        from qt.core import QMessageBox
+        box = self._box(QMessageBox.Icon.Warning, summary, details)
+        if item.get('action') == 'upgrade':
+            button = box.addButton('Upgrade', QMessageBox.ButtonRole.AcceptRole)
+            act = lambda: open_url(QUrl(UPGRADE_URL))  # noqa: E731
+        else:
+            button = box.addButton('Retry', QMessageBox.ButtonRole.AcceptRole)
+            act = lambda: self.retry_item(item['id'])  # noqa: E731
+        box.buttonClicked.connect(lambda b: b is button and act())
+        box.show()
+        return box
+
+    def remind_approved_sender(self, summary):
+        from qt.core import QApplication, QMessageBox
+        text = summary.replace('toKindle: ', '', 1) + '\n\n' + approved_sender_line()
+        box = self._box(QMessageBox.Icon.Information, text)
+        copy = box.addButton('Copy', QMessageBox.ButtonRole.ActionRole)
+        sender = prefs['kindle_approved_sender']
+        box.buttonClicked.connect(
+            lambda b: b is copy and QApplication.clipboard().setText(sender))
+        box.show()
+        return box
 
     def say(self, text, ms):
         """One line in Calibre's status bar, never a desktop notification."""

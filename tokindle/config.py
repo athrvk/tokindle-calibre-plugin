@@ -25,6 +25,10 @@ from .client import (
     make_ssl_context,
 )
 from .devices import default_device, find_device
+from .kindlemail import (
+    APPROVED_SENDER, KINDLE_EMAIL, LABEL as KINDLE_LABEL, is_valid_kindle_email,
+    normalize_kindle_email,
+)
 from .devname import cached_computer_name as friendly_computer_name
 from .messages import describe_error
 from .pairing import adopt_api_base, run_pairing
@@ -52,6 +56,12 @@ prefs.defaults['update_told'] = ''
 # True once the action was put in the main toolbar and the book list menu
 # on the first start (placement.py); never placed again after that.
 prefs.defaults['placed_once'] = False
+# Send to Kindle email: the plugin's own copy of the address (filled from the
+# account the first time), the approved sender the server named, and whether
+# the approved-sender line was shown again after the first accepted send.
+prefs.defaults['kindle_email'] = ''
+prefs.defaults['kindle_approved_sender'] = APPROVED_SENDER
+prefs.defaults['kindle_sender_reminded'] = False
 
 CONNECT_PAGE = 'https://tokindle.in/connect'
 DEVICES_PAGE = 'https://tokindle.in/app/devices'
@@ -118,6 +128,7 @@ def connection_settings():
         proxies=proxies(),
         cafile=cafile,
         capath=capath,
+        kindle_email=prefs['kindle_email'] or '',
     )
 
 
@@ -406,9 +417,10 @@ class ConfigWidget(QWidget):
                                      'sent as they are)')
         self.always_epub.setChecked(bool(prefs['always_epub']))
         fl.addRow(self.always_epub)
-        kindle = QLabel('Kindle email: coming soon.')
-        kindle.setEnabled(False)
-        fl.addRow(kindle)
+        self.kindle_email = QLineEdit(prefs['kindle_email'] or '')
+        self.kindle_email.setPlaceholderText('name@kindle.com')
+        self.kindle_email.setToolTip(KINDLE_EMAIL_HELP)
+        fl.addRow('Kindle email:', self.kindle_email)
         l.addWidget(g)
 
         g = QGroupBox('Advanced')
@@ -462,9 +474,11 @@ class ConfigWidget(QWidget):
         for d in prefs['devices'] or []:
             label = d['name'] + (' (account default)' if d.get('isDefault') else '')
             self.device_box.addItem(label, d['id'])
+        # Offered whenever connected, also with no KOReader device.
+        self.device_box.addItem(KINDLE_LABEL, KINDLE_EMAIL)
         idx = self.device_box.findData(chosen)
         self.device_box.setCurrentIndex(idx if idx >= 0 else 0)
-        self.device_box.setEnabled(connected and bool(prefs['devices']))
+        self.device_box.setEnabled(connected)
 
     def _sync_base_buttons(self, *args):
         text = self.api_base.text().strip()
@@ -573,6 +587,10 @@ class ConfigWidget(QWidget):
             self.action.settings_changed()
 
     def validate(self):
+        text = self.kindle_email.text().strip()
+        if text and not is_valid_kindle_email(text):
+            error_dialog(self, 'Kindle email', KINDLE_EMAIL_INVALID, show=True)
+            return False
         # Declining a new address keeps the old one but still saves the other settings.
         return self._apply_api_base() or self._declined
 
@@ -580,6 +598,79 @@ class ConfigWidget(QWidget):
         prefs['always_epub'] = self.always_epub.isChecked()
         prefs['update_check'] = self.update_check.isChecked()
         prefs['default_device_id'] = self.device_box.currentData() or ''
+        text = self.kindle_email.text().strip()
+        if not text or is_valid_kindle_email(text):
+            prefs['kindle_email'] = normalize_kindle_email(text)
+
+
+KINDLE_EMAIL_HELP = ('Find it on Amazon: Manage Your Content and Devices > Preferences > '
+                     'Personal Document Settings.')
+KINDLE_EMAIL_INVALID = 'Enter your Kindle email, the one that ends in @kindle.com.'
+
+
+def approved_sender_line(sender=None):
+    return ("Add %s to your Approved Senders on Amazon, or your Kindle won't get books."
+            % (sender or prefs['kindle_approved_sender'] or APPROVED_SENDER))
+
+
+class KindleEmailDialog(QDialog):
+    """First send with no address: "Your Kindle email" (design, exact wording)."""
+
+    def __init__(self, parent=None, current='', sender=None):
+        QDialog.__init__(self, parent)
+        self.setWindowTitle('Your Kindle email')
+        self.sender_address = sender or prefs['kindle_approved_sender'] or APPROVED_SENDER
+        l = QVBoxLayout(self)
+        title = QLabel('Your Kindle email')
+        f = QFont(title.font())
+        f.setBold(True)
+        title.setFont(f)
+        l.addWidget(title)
+        self.field = QLineEdit(current or '')
+        self.field.setPlaceholderText('name@kindle.com')
+        l.addWidget(self.field)
+        help_line = QLabel(KINDLE_EMAIL_HELP)
+        help_line.setWordWrap(True)
+        l.addWidget(help_line)
+        row = QHBoxLayout()
+        approved = QLabel(approved_sender_line(self.sender_address))
+        approved.setWordWrap(True)
+        approved.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        row.addWidget(approved, 1)
+        copy = QPushButton('Copy')
+        copy.setToolTip('Copy %s' % self.sender_address)
+        copy.clicked.connect(self.copy_sender)
+        row.addWidget(copy)
+        l.addLayout(row)
+        self.error = QLabel('')
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet('color: red')
+        self.error.setVisible(False)
+        l.addWidget(self.error)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
+                              QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.save)
+        bb.rejected.connect(self.reject)
+        l.addWidget(bb)
+        self.resize(480, 220)
+
+    def copy_sender(self):
+        QApplication.clipboard().setText(self.sender_address)
+
+    def save(self):
+        text = self.field.text()
+        if not is_valid_kindle_email(text):
+            self.error.setText(KINDLE_EMAIL_INVALID)
+            self.error.setVisible(True)
+            return
+        prefs['kindle_email'] = normalize_kindle_email(text)
+        self.accept()
+
+
+def kindle_is_default():
+    """The settings chose Kindle (email) as the default destination. Never
+    overridden by the account's default e-reader on tokindle.in."""
+    return prefs['default_device_id'] == KINDLE_EMAIL
 
 
 def chosen_device():

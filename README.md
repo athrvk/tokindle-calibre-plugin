@@ -37,7 +37,7 @@ The connection is a revocable token (a secret key) stored in Calibre's settings 
 
 - Select books, then click the button: they go to your default device.
 - Or use the arrow menu: **Send to > KOReader: <device>**. The device list comes from your account and is refreshed now and then (or with **Refresh device list**).
-- **Kindle email** is listed as "coming soon"; it arrives in a later version.
+- Or **Send to > Kindle (email)**: toKindle emails the book to your @kindle.com address. No mail setup on your computer, and no KOReader device needed. See "Send to Kindle email" below.
 
 Sending is safe to leave alone:
 
@@ -61,11 +61,22 @@ Which file is sent:
 
 Before sending, the plugin writes the book's Calibre metadata (title, authors, cover, Calibre UUID) into a temporary copy of the file, the same way Calibre does when it sends to a device. Your library file is not changed. The UUID lets Calibre show the book as "on device" when the e-reader connects.
 
-Limits are set by your toKindle plan (free: 2 sends a day, 20 MB per file; premium: 95 MB per file). DRM-protected books are refused; toKindle never removes DRM.
+## Send to Kindle email
+
+- The first time, the plugin takes the Kindle email saved on your toKindle account. If there is none, it asks for it ("Your Kindle email"). You can change it in the plugin's settings (**Kindle email**). Only `@kindle.com` addresses work. Find yours on Amazon: Manage Your Content and Devices > Preferences > Personal Document Settings.
+- Add `toKindle@icloud.com` to your Approved Senders on Amazon, or your Kindle won't get books.
+- EPUB and PDF are sent as they are; anything else is converted to EPUB first (and, as above, the EPUB is added to your library). DjVu and comics cannot be emailed.
+- Free: EPUB or PDF up to 3 MB, inside the 2 sends a day shared with every other send. Premium: up to 10 MB, no daily limit. The size is checked before anything is uploaded.
+- "Emailed" means toKindle accepted the book and queued the mail. Amazon then delivers it, usually within a few minutes; if Amazon refuses it, toKindle never hears about it.
+- It goes through the same outbox as e-reader sends: it waits while offline, survives a restart, and a retry never mails the same book twice.
+- **Kindle (email)** can be the default destination (settings, **Default device**); the button then reads "Send to Kindle (email)".
+
+Limits for KOReader delivery are set by your toKindle plan (free: 2 sends a day, 20 MB per file; premium: 95 MB per file). DRM-protected books are refused; toKindle never removes DRM.
 
 ## Settings
 
-- **Default device**: where the button sends. "Account default" uses the default set on tokindle.in.
+- **Default device**: where the button sends. "Account default" uses the default set on tokindle.in. **Kindle (email)** sends by email, whatever the account's default e-reader is.
+- **Kindle email**: your @kindle.com address for Send to Kindle email. Kept on this computer.
 - **Always convert to EPUB**.
 - **Tell me when a newer version of this plugin is available** (advanced, on). The plugin asks GitHub once a day and shows one message for each new version. It never installs anything by itself.
 - **Server address** (advanced): locked. Leave it as it is unless toKindle support asks you to change it. **Change...** shows a warning first, saving another address asks again, and **Use default** puts it back. It must start with `https://`. Changing it disconnects this computer.
@@ -75,14 +86,14 @@ Limits are set by your toKindle plan (free: 2 sends a day, 20 MB per file; premi
 - All traffic is HTTPS with certificate checks on. The plugin never falls back to an unchecked connection.
 - Calibre's proxy settings are used.
 - The daily look for a newer version goes to GitHub (`api.github.com`). It sends the plugin's and Calibre's version, and nothing about your account, your computer's name or your books. You can turn it off in the settings.
-- The token is never written to logs.
+- The token is never written to logs. Neither is your Kindle email address; it is kept in the plugin's settings file and sent only to toKindle, with the book.
 - The token replaces itself about once a month while you use the plugin, when the toKindle server asks for it. You notice nothing. The old token stops working a day after the new one is first used, so an old copy of your settings file is of little use to anyone. The new token is used only after the plugin has checked that it was saved, so a lost connection or a full disk does not disconnect you.
 - If an old token is used again later, toKindle cannot tell you from a thief. It stops the connection and tells you by email. This can also happen when you restore an old backup of Calibre's settings, or use the same settings on a second computer. In that case click **Connect again...** in the plugin's settings. Connect each computer by itself instead of copying the settings.
 - A connection that is not used for a year ends, and you need to connect again.
 
 ## Development
 
-Pure-Python logic (no Calibre imports) lives in `tokindle/`: `formats.py`, `filename.py`, `meta.py`, `client.py`, `upload.py` (upload sessions), `retry.py` (what to retry), `rotation.py` (the token replacing itself), `update.py` (is there a newer version), `outbox.py` (the persistent queue), `sender.py` (one outbox item), `pairing.py`, `messages.py`, `devices.py`. Calibre glue: `__init__.py`, `action.py`, `config.py`, `outbox_window.py`.
+Pure-Python logic (no Calibre imports) lives in `tokindle/`: `formats.py`, `filename.py`, `meta.py`, `client.py`, `upload.py` (upload sessions), `kindlemail.py` (Send to Kindle email), `retry.py` (what to retry), `rotation.py` (the token replacing itself), `update.py` (is there a newer version), `outbox.py` (the persistent queue), `sender.py` (one outbox item), `pairing.py`, `messages.py`, `devices.py`. Calibre glue: `__init__.py`, `action.py`, `config.py`, `outbox_window.py`.
 
 ```sh
 python -m unittest discover -s tests     # unit tests, plain Python 3.8+
