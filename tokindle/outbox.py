@@ -35,6 +35,7 @@ import time
 import uuid
 
 from .devices import device_label
+from .kindlemail import KINDLE_EMAIL
 
 VERSION = 1
 
@@ -96,6 +97,9 @@ class Outbox(object):
         self.batches = {}
         self.hold = {'until': 0.0, 'reason': '', 'level': 0}
         self.needs_connect = False
+        # Kindle email items wait on their own (busy mail queue, route
+        # missing): kept in memory, so a restart tries them again.
+        self.mail_hold_until = 0.0
         self.stale_sessions = []  # session ids of removed items, to DELETE
         self.live = {}
         self._seq = 0
@@ -320,7 +324,9 @@ class Outbox(object):
         with self.lock:
             if self.needs_connect or self.clock() < self.hold['until']:
                 return None
-            cands = [i for i in self.items if i['state'] in (QUEUED, WAITING)]
+            mail_held = self.clock() < self.mail_hold_until
+            cands = [i for i in self.items if i['state'] in (QUEUED, WAITING) and not (
+                mail_held and i.get('dest') == KINDLE_EMAIL)]
             cands.sort(key=lambda i: (not i.get('priority'),
                                       not (i.get('copy') or i.get('upload_id')), i['seq']))
             used = None
@@ -433,6 +439,12 @@ class Outbox(object):
                          'level': self.hold['level'] + 1}
         self._mutate(fn)
 
+    def hold_mail(self, delay, reason):
+        """Only Kindle email items wait delay seconds; e-reader sends go on."""
+        with self.lock:
+            self.mail_hold_until = self.clock() + delay
+        self._changed()
+
     @property
     def hold_level(self):
         with self.lock:
@@ -442,6 +454,7 @@ class Outbox(object):
         """Try again now (network back, Retry, Calibre start). Keeps the level."""
         def fn():
             self.hold['until'] = 0.0
+            self.mail_hold_until = 0.0
         self._mutate(fn)
 
     def set_needs_connect(self, value):
@@ -533,6 +546,7 @@ class Outbox(object):
                 if b is not None:
                     b['reported'] = False
             self.hold['until'] = 0.0
+            self.mail_hold_until = 0.0
             return True
         return self._mutate(fn)
 

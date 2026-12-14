@@ -773,6 +773,12 @@ class ToKindleAction(InterfaceAction):
         QTimer.singleShot(0, self.kick)
 
     def item_waits(self, iid, delay, reason, family):
+        if is_mail(self.outbox.get(iid)):
+            # A busy mail queue or a missing route holds only Kindle email
+            # items; e-reader sends go on.
+            self.outbox.back_to_waiting(iid, reason)
+            self.outbox.hold_mail(delay, reason)
+            return
         self.outbox.back_to_waiting(iid, reason)
         self.outbox.hold_for(delay, reason)
         if family == 'service':
@@ -946,7 +952,9 @@ class ToKindleAction(InterfaceAction):
 
     def _box(self, icon, text, details=''):
         from qt.core import QMessageBox
+        from qt.core import Qt
         box = QMessageBox(icon, 'toKindle', text, QMessageBox.StandardButton.Close, self.gui)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         if details:
             box.setDetailedText(details)
         box.setModal(False)
@@ -973,7 +981,8 @@ class ToKindleAction(InterfaceAction):
         text = summary.replace('toKindle: ', '', 1) + '\n\n' + approved_sender_line()
         box = self._box(QMessageBox.Icon.Information, text)
         copy = box.addButton('Copy', QMessageBox.ButtonRole.ActionRole)
-        sender = prefs['kindle_approved_sender']
+        from .kindlemail import plain_sender
+        sender = plain_sender(prefs['kindle_approved_sender'])
         box.buttonClicked.connect(
             lambda b: b is copy and QApplication.clipboard().setText(sender))
         box.show()

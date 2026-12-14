@@ -433,3 +433,59 @@ class Wording(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Review(unittest.TestCase):
+    """Security review fixes (2026-12-14)."""
+
+    def test_trailing_newline_is_not_valid(self):
+        from tokindle.kindlemail import _PATTERN
+        self.assertIsNone(_PATTERN.fullmatch('a@kindle.com\n'))
+        self.assertFalse(is_valid_kindle_email('a@kindle.com\n.'))
+
+    def test_approved_sender_must_be_a_plain_address(self):
+        from tokindle.kindlemail import APPROVED_SENDER, plain_sender
+        self.assertEqual(plain_sender('help@tokindle.in'), 'help@tokindle.in')
+        for bad in ('<b>x</b>@y.com', 'a@b.com<img src=x>', 'a@b.com\n', 'a b@c.com',
+                    '<a href="https://evil">x@y.z</a>', None, 5, 'a@b'):
+            self.assertEqual(plain_sender(bad), APPROVED_SENDER, bad)
+        self.assertEqual(parse_limits({'approvedSender': '<i>a</i>@b.com'})['approved_sender'],
+                         APPROVED_SENDER)
+
+    def test_forget_clears_the_kindle_settings(self):
+        from tokindle.kindlemail import APPROVED_SENDER, forget_kindle
+        prefs = {'kindle_email': 'first@kindle.com', 'kindle_approved_sender': 'x@y.com',
+                 'kindle_sender_reminded': True, 'token': 't'}
+        forget_kindle(prefs)
+        self.assertEqual(prefs, {'kindle_email': '', 'kindle_approved_sender': APPROVED_SENDER,
+                                 'kindle_sender_reminded': False, 'token': 't'})
+
+
+class MailHold(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.now = [1000.0]
+        self.ob = Outbox(self.dir, clock=lambda: self.now[0])
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_a_mail_wait_holds_only_mail_items(self):
+        bid = self.ob.new_batch('x')
+        mail = self.ob.add(bid, 'M', dest=KINDLE_EMAIL, library_id='L', server_fmt='epub')
+        dev = self.ob.add(bid, 'D', library_id='L', server_fmt='epub')
+        self.ob.hold_mail(300, 'Server busy')
+        self.assertIsNone(self.ob.held())
+        self.assertEqual(self.ob.next_item('L'), dev)
+        self.ob.cancel(dev)
+        self.assertIsNone(self.ob.next_item('L'))
+        self.now[0] += 301
+        self.assertEqual(self.ob.next_item('L'), mail)
+
+    def test_clear_hold_also_clears_the_mail_hold(self):
+        bid = self.ob.new_batch('x')
+        mail = self.ob.add(bid, 'M', dest=KINDLE_EMAIL, library_id='L', server_fmt='epub')
+        self.ob.hold_mail(300, 'Server busy')
+        self.ob.clear_hold()
+        self.assertEqual(self.ob.next_item('L'), mail)

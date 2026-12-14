@@ -26,8 +26,8 @@ from .client import (
 )
 from .devices import default_device, find_device
 from .kindlemail import (
-    APPROVED_SENDER, KINDLE_EMAIL, LABEL as KINDLE_LABEL, is_valid_kindle_email,
-    normalize_kindle_email,
+    APPROVED_SENDER, KINDLE_EMAIL, LABEL as KINDLE_LABEL, forget_kindle, is_valid_kindle_email,
+    normalize_kindle_email, plain_sender,
 )
 from .devname import cached_computer_name as friendly_computer_name
 from .messages import describe_error
@@ -213,6 +213,7 @@ def forget_connection(revoke=False):
     prefs['devices'] = []
     prefs['devices_fetched_at'] = 0
     prefs['default_device_id'] = ''
+    forget_kindle(prefs)
 
 
 class _PairSignals(QObject):
@@ -351,6 +352,9 @@ class PairingDialog(QDialog):
         old = connection_settings() if prefs['token'] and prefs['token'] != data['token'] \
             else None
         set_connection(prefs, data['token'])
+        # A new connection may be another person's account: never mail to
+        # the last one's Kindle (token rotation does not come here).
+        forget_kindle(prefs)
         prefs['api_base'] = data['api_base']
         prefs['connected_name'] = data.get('name') or computer_name()
         if old is not None:
@@ -611,7 +615,7 @@ KINDLE_EMAIL_INVALID = 'Enter your Kindle email, the one that ends in @kindle.co
 
 def approved_sender_line(sender=None):
     return ("Add %s to your Approved Senders on Amazon, or your Kindle won't get books."
-            % (sender or prefs['kindle_approved_sender'] or APPROVED_SENDER))
+            % plain_sender(sender or prefs['kindle_approved_sender']))
 
 
 class KindleEmailDialog(QDialog):
@@ -620,7 +624,7 @@ class KindleEmailDialog(QDialog):
     def __init__(self, parent=None, current='', sender=None):
         QDialog.__init__(self, parent)
         self.setWindowTitle('Your Kindle email')
-        self.sender_address = sender or prefs['kindle_approved_sender'] or APPROVED_SENDER
+        self.sender_address = plain_sender(sender or prefs['kindle_approved_sender'])
         l = QVBoxLayout(self)
         title = QLabel('Your Kindle email')
         f = QFont(title.font())
@@ -636,10 +640,11 @@ class KindleEmailDialog(QDialog):
         row = QHBoxLayout()
         approved = QLabel(approved_sender_line(self.sender_address))
         approved.setWordWrap(True)
+        approved.setTextFormat(Qt.TextFormat.PlainText)
         approved.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(approved, 1)
         copy = QPushButton('Copy')
-        copy.setToolTip('Copy %s' % self.sender_address)
+        copy.setToolTip('Copy the address')
         copy.clicked.connect(self.copy_sender)
         row.addWidget(copy)
         l.addLayout(row)

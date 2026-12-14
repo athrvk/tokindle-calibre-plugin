@@ -38,7 +38,10 @@ PREMIUM_MAX_MB = 10
 
 # Same rule as the server (utils/kindleEmail.mjs). It also keeps line
 # breaks and other header tricks out of X-Kindle-Email.
-_PATTERN = re.compile(r'^[a-z0-9._%+-]+@kindle\.com$')
+_PATTERN = re.compile(r'[a-z0-9._%+-]+@kindle\.com')   # used with fullmatch
+# The approved sender is shown on screen: a plain address only, nothing that
+# a label could read as rich text.
+_SENDER = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}')
 
 
 def normalize_kindle_email(value):
@@ -50,7 +53,22 @@ def normalize_kindle_email(value):
 
 
 def is_valid_kindle_email(value):
-    return bool(_PATTERN.match(normalize_kindle_email(value)))
+    return bool(_PATTERN.fullmatch(normalize_kindle_email(value)))
+
+
+def plain_sender(value):
+    """The server's approvedSender if it is a plain address, else ours."""
+    if isinstance(value, str) and _SENDER.fullmatch(value):
+        return value
+    return APPROVED_SENDER
+
+
+def forget_kindle(prefs):
+    """Disconnect or a new connection: the next person on this computer must
+    not mail to the last one's Kindle."""
+    prefs['kindle_email'] = ''
+    prefs['kindle_approved_sender'] = APPROVED_SENDER
+    prefs['kindle_sender_reminded'] = False
 
 
 def idempotency_key(item_id, sha256_hex):
@@ -77,15 +95,13 @@ def parse_limits(data):
     def count(v):
         return v if isinstance(v, int) and not isinstance(v, bool) else None
     saved = data.get('kindleEmail')
-    sender = data.get('approvedSender')
     return {
         'kindle_email': normalize_kindle_email(saved) if is_valid_kindle_email(saved) else None,
         'plan': 'premium' if data.get('plan') == 'premium' else 'free',
         'max_bytes': count(data.get('maxBytes')),
         'daily_limit': count(data.get('dailyLimit')),
         'remaining_today': count(data.get('remainingToday')),
-        'approved_sender': sender if isinstance(sender, str) and re.match(
-            r'^[^@\s]+@[^@\s]+$', sender) else APPROVED_SENDER,
+        'approved_sender': plain_sender(data.get('approvedSender')),
     }
 
 
