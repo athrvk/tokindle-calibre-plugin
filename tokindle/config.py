@@ -420,6 +420,7 @@ class ConfigWidget(QWidget):
         self.kindle_email = QLineEdit(prefs['kindle_email'] or '')
         self.kindle_email.setPlaceholderText('name@kindle.com')
         self.kindle_email.setToolTip(KINDLE_EMAIL_HELP)
+        self.kindle_email.setMinimumWidth(300)
         fl.addRow('Kindle email:', self.kindle_email)
         l.addWidget(g)
 
