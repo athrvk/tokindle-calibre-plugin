@@ -1,6 +1,9 @@
 # toKindle (Send to KOReader) (Calibre plugin)
 
-Send books from Calibre to KOReader, wirelessly and over the internet. This Calibre plugin sends books from your library to the **toKindle Inbox** on your KOReader e-reader (Kindle, Kobo, PocketBook, Android). No cable and no shared Wi-Fi needed: the book waits on toKindle until the e-reader is awake and online. Product page: https://tokindle.in/koreader
+Send books from your Calibre library to your e-reader over the internet, with no cable and no shared Wi-Fi. Two ways:
+
+- **To KOReader** (on a Kindle, Kobo, PocketBook or Android): the book goes to the **toKindle Inbox** in KOReader and waits on toKindle until the e-reader is awake and online. Product page: https://tokindle.in/koreader
+- **To a Kindle by email**, no KOReader needed: toKindle emails the book to your Kindle's `@kindle.com` address, and Amazon delivers it. See "Send to Kindle email" below. Product page: https://tokindle.in/kindle
 
 Not affiliated with Amazon or the KOReader project.
 
@@ -8,15 +11,14 @@ Source: https://github.com/athrvk/tokindle-calibre-plugin. Licence: GPL-3.0-or-l
 
 ## What you need
 
-This plugin only sends books. It works together with:
-
-- **The toKindle Inbox plugin for KOReader**, which receives them:
-  [tokindle.koplugin](https://github.com/athrvk/tokindle.koplugin), installed in
-  KOReader on your e-reader and paired with your account.
-- **A free toKindle account** at https://tokindle.in, which pairs the two.
+- **A free toKindle account** at https://tokindle.in.
 - Calibre 6 or newer.
+- **For KOReader:** the toKindle Inbox plugin for KOReader,
+  [tokindle.koplugin](https://github.com/athrvk/tokindle.koplugin), installed in
+  KOReader on your e-reader and paired with the same account.
+- **For a Kindle by email:** your Kindle's `@kindle.com` address, and toKindle added to your Approved Senders on Amazon (see "Send to Kindle email").
 
-Install both, connect Calibre and pair the e-reader to the same account.
+Install this plugin and connect it to your account (below).
 
 ## Install
 
