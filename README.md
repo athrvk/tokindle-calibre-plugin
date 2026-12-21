@@ -14,7 +14,7 @@ This plugin only sends books. It works together with:
   [tokindle.koplugin](https://github.com/athrvk/tokindle.koplugin), installed in
   KOReader on your e-reader and paired with your account.
 - **A free toKindle account** at https://tokindle.in, which pairs the two.
-- Calibre 6 or newer (see "Status" below).
+- Calibre 6 or newer.
 
 Install both, connect Calibre and pair the e-reader to the same account.
 
@@ -103,7 +103,17 @@ python build.py                          # writes dist/tokindle-calibre-<version
 
 `tests/data/filename_cases.json` holds the "Author - Title.ext" cases shared with the toKindle server and the KOReader plugin.
 
-## Status
+Manual checks before a release: `TESTING.md`.
 
-Version 0.2.0: send to your Kindle by email, no KOReader needed (see "Send to Kindle email"). Version 0.1.7: new toKindle icon. Version 0.1.6: the outbox can be cleared of failed books too. Version 0.1.5: no more desktop notifications; messages stay in Calibre. Version 0.1.4: the button follows the default e-reader set on tokindle.in, and the plugin says when a newer version is available. Version 0.1.3: the connection's token replaces itself about once a month. Version 0.1.2: the plugin can now be listed in Calibre's plugin index (no change in behaviour). Version 0.1.1: the toolbar button now goes right after View. Manual test plan: connect through the browser; send EPUB, PDF, AZW3, CBZ and DOCX (converted) books, a Russian-titled book, a DRM sample (refused), an oversize file (refused) and a failed conversion; check the book shows "on device" in Calibre's wireless device view. Outbox: press **Stop** in the Jobs panel during an upload, during a "retrying in 20 s" wait, and during the export of a large book; each time the book must show as cancelled in the outbox and the next book must start. Also: close Calibre during an upload and reopen it (the upload continues); pull the network cable during an upload (waits, then continues); a server with KOReader delivery off (one message, books wait).
+## What's new
+
+- **0.2.0:** send to your Kindle by email, no KOReader needed (see "Send to Kindle email").
+- **0.1.7:** new toKindle icon.
+- **0.1.6:** the outbox can be cleared of failed books too.
+- **0.1.5:** no more desktop notifications; messages stay in Calibre.
+- **0.1.4:** the button follows the default e-reader set on tokindle.in, and the plugin says when a newer version is available.
+- **0.1.3:** the connection's token replaces itself about once a month.
+- **0.1.2:** the plugin can be listed in Calibre's plugin index (no change in behaviour).
+- **0.1.1:** the toolbar button goes right after View.
+- **0.1.0:** first release.
 
