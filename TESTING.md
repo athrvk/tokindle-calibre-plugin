@@ -18,3 +18,10 @@ The unit tests (see "Development" in `README.md`) cover the logic. These checks 
 - Close Calibre during an upload and reopen it: the upload continues.
 - Pull the network cable during an upload: it waits, then continues.
 - Use a server with KOReader delivery off: one message, and the books wait.
+
+## The toKindle column
+
+- Open a library while connected: the status bar says a column was added. Restart: it is right after Authors and lists the books already sent.
+- Send a book: the column fills in without a restart.
+- Send the same book to the same place: it asks first. With a new book selected too, "Send only the new ones" sends just that one.
+- Delete the column and restart: it stays deleted, and sending still works.

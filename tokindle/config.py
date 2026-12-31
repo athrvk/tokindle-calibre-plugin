@@ -47,6 +47,8 @@ prefs.defaults['devices'] = []
 prefs.defaults['devices_fetched_at'] = 0
 prefs.defaults['default_device_id'] = ''
 prefs.defaults['always_epub'] = False
+# Ask before a book goes to the same place again (sentlog.py).
+prefs.defaults['ask_repeat'] = True
 # The daily look for a newer plugin version (update.py): when it was made,
 # the version it found, and the version the user was last told about.
 prefs.defaults['update_check'] = True
@@ -421,6 +423,9 @@ class ConfigWidget(QWidget):
                                      'sent as they are)')
         self.always_epub.setChecked(bool(prefs['always_epub']))
         fl.addRow(self.always_epub)
+        self.ask_repeat = QCheckBox('Ask before sending a book to the same place again')
+        self.ask_repeat.setChecked(bool(prefs['ask_repeat']))
+        fl.addRow(self.ask_repeat)
         self.kindle_email = QLineEdit(prefs['kindle_email'] or '')
         self.kindle_email.setPlaceholderText('name@kindle.com')
         self.kindle_email.setToolTip(KINDLE_EMAIL_HELP)
@@ -601,6 +606,7 @@ class ConfigWidget(QWidget):
 
     def save_settings(self):
         prefs['always_epub'] = self.always_epub.isChecked()
+        prefs['ask_repeat'] = self.ask_repeat.isChecked()
         prefs['update_check'] = self.update_check.isChecked()
         prefs['default_device_id'] = self.device_box.currentData() or ''
         text = self.kindle_email.text().strip()

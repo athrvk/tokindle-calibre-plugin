@@ -93,9 +93,20 @@ Limits for KOReader delivery are set by your toKindle plan (free: 2 sends a day,
 - If an old token is used again later, toKindle cannot tell you from a thief. It stops the connection and tells you by email. This can also happen when you restore an old backup of Calibre's settings, or use the same settings on a second computer. In that case click **Connect again...** in the plugin's settings. Connect each computer by itself instead of copying the settings.
 - A connection that is not used for a year ends, and you need to connect again.
 
+## The toKindle column
+
+Your book list gets a **toKindle** column that shows where you sent each book with this plugin, and when: `Kindle: emailed 31 Dec 2026; Kobo: sent 28 Dec 2026`.
+
+- It is added once to each library, the first time you open it while connected. Calibre shows it after the next restart. If you delete the column, it stays deleted.
+- "Emailed" and "sent" mean the book left Calibre, not that it is on the device. Books sent from other computers or apps are not shown. Books you sent in the last 30 days are filled in at the start, unless you cleared them from the outbox.
+- E-readers appear under the name they have on tokindle.in. Kindle email is always "Kindle".
+- To find the books you have not sent yet, search for `#tokindle:false`.
+- Sending a book to the same place again asks first, and for several books you can send only the new ones. Turn the question off in the settings.
+- The record stays in your Calibre library. It is not written into the copy that is sent.
+
 ## Development
 
-Pure-Python logic (no Calibre imports) lives in `tokindle/`: `formats.py`, `filename.py`, `meta.py`, `client.py`, `upload.py` (upload sessions), `kindlemail.py` (Send to Kindle email), `retry.py` (what to retry), `rotation.py` (the token replacing itself), `update.py` (is there a newer version), `outbox.py` (the persistent queue), `sender.py` (one outbox item), `pairing.py`, `messages.py`, `devices.py`. Calibre glue: `__init__.py`, `action.py`, `config.py`, `outbox_window.py`.
+Pure-Python logic (no Calibre imports) lives in `tokindle/`: `formats.py`, `filename.py`, `meta.py`, `client.py`, `upload.py` (upload sessions), `kindlemail.py` (Send to Kindle email), `retry.py` (what to retry), `rotation.py` (the token replacing itself), `update.py` (is there a newer version), `outbox.py` (the persistent queue), `sender.py` (one outbox item), `pairing.py`, `messages.py`, `devices.py`, `sentlog.py` (what was sent where). Calibre glue: `__init__.py`, `action.py`, `config.py`, `outbox_window.py`, `sentcolumn.py` (the toKindle column).
 
 ```sh
 python -m unittest discover -s tests     # unit tests, plain Python 3.8+
@@ -109,6 +120,7 @@ Manual checks before a release: `TESTING.md`.
 
 ## What's new
 
+- **0.3.0:** a toKindle column shows which books you sent, where and when, and sending a book to the same place again asks first.
 - **0.2.0:** send to your Kindle by email, no KOReader needed (see "Send to Kindle email").
 - **0.1.7:** new toKindle icon.
 - **0.1.6:** the outbox can be cleared of failed books too.

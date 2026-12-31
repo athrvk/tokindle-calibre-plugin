@@ -47,7 +47,7 @@ from .config import (
     connection_settings, forget_connection, is_connected, keep_new_token, kindle_is_default,
     make_client, outbox_files_folder, outbox_folder, prefs, run_connect, store_devices,
 )
-from .devices import cache_is_stale, default_moved, device_label
+from .devices import cache_is_stale, default_device, default_moved, device_label
 from .formats import SERVER_FORMAT, NoUsableFormat, choose_format, guard_conversion
 from .kindlemail import (
     KINDLE_EMAIL, LABEL as KINDLE_LABEL, choose_kindle_format, guard_kindle_conversion,
@@ -58,6 +58,10 @@ from .messages import (
 )
 from .meta import build_meta
 from .rotation import is_current, settle, start_ask
+from .sentcolumn import (
+    add_column_once, day, place_once as place_column_once, records, remember, show, without_column,
+)
+from .sentlog import question, sent_before
 from .sender import after_failure, is_mail, job_outcome, keeps_session, probe, run_item
 from .update import (
     API_BASE as UPDATE_API, checked_at, fetch_latest, is_due, is_newer, release_page,
@@ -92,6 +96,7 @@ def export_book(db, item, path):
     from calibre.ebooks.metadata.meta import set_metadata
     book_id, fmt = item['book_id'], item['fmt']
     mi = db.get_metadata(book_id, get_cover=True, cover_as_data=True)
+    without_column(mi)
     title = mi.title or item['title'] or ''
     authors = list(mi.authors or [])
     uuid = db.field_for('uuid', book_id) or getattr(mi, 'uuid', None)
@@ -240,6 +245,7 @@ class ToKindleAction(InterfaceAction):
 
     def start_up(self):
         self.outbox.clear_hold()  # Calibre start: try at once
+        self.update_column()
         self.report_batches()
         self.kick()
         self.look_for_update()
@@ -281,6 +287,7 @@ class ToKindleAction(InterfaceAction):
                                       'finished, so the book was not sent.')
         self.pending.clear()
         self.reconcile_conversions()
+        self.update_column()
         self.report_batches()
         self.kick()
 
@@ -291,6 +298,7 @@ class ToKindleAction(InterfaceAction):
         if is_connected() and self.outbox.needs_connect:
             self.outbox.set_needs_connect(False)
             self.outbox.clear_hold()
+        self.update_column()
         self.rebuild_menu()
         self.kick()
 
@@ -441,6 +449,7 @@ class ToKindleAction(InterfaceAction):
                 error_dialog(self.gui, 'toKindle', summary, det_msg=details, show=True)
             return
         store_devices(devices)
+        self.update_column()  # an e-reader may have a new name
         self.rotate_if_asked(tokens)
         if self.menu.isVisible():
             self.menu_dirty = True
@@ -557,6 +566,11 @@ class ToKindleAction(InterfaceAction):
         device_id = device['id'] if device else None
         legacy_db = self.gui.current_db
         db = legacy_db.new_api
+        target = KINDLE_EMAIL if kindle else device_id or (
+            default_device(prefs['devices']) or {}).get('id')
+        ids, again = self.ask_before_repeat(db, ids, target)
+        if not ids:
+            return
         try:
             from calibre.ebooks.conversion.plumber import supported_input_formats
             convertible = supported_input_formats()
@@ -570,7 +584,7 @@ class ToKindleAction(InterfaceAction):
         entries, convert = [], []
 
         def add(title, state, **fields):
-            fields.update(common)
+            fields.update(common, force_resend=fields.get('book_id') in again)
             entries.append((title, state, fields))
         for book_id in ids:
             title = db.field_for('title', book_id) or 'Unknown'
@@ -756,6 +770,7 @@ class ToKindleAction(InterfaceAction):
             item = self.outbox.get(iid) or {}
             named = item.get('device_id') or is_mail(item)
             self.outbox.finish_sent(iid, result)
+            self.update_column()
             self.service_warned = False
             self.rotate_if_asked(tokens)  # before the next job starts
             if not named and default_moved(prefs['devices'], result.get('device_id')):
@@ -899,6 +914,62 @@ class ToKindleAction(InterfaceAction):
                 'toKindle: this book has no format to send; select it and send it again.', 8000)
             return
         self.kick()
+
+    # The toKindle column
+
+    def update_column(self):
+        """Bring the open library's record and column up to date with the
+        outbox. Never raises: a book is sent with or without the column."""
+        library = self.library_id()
+        if library is None or not is_connected():
+            return
+        try:
+            db = self.gui.current_db.new_api
+            # First: the outbox forgets, whatever happens to the column.
+            remember(db, self.outbox.sent_from(library))
+            if add_column_once(db):
+                self.say('toKindle: a "toKindle" column shows which books you sent. '
+                         'Restart Calibre to see it.', 15000)
+            place_column_once(db, self.gui.library_view)
+            changed = show(db, prefs['devices'])
+            if changed:
+                self.gui.library_view.model().refresh_ids(changed)
+        except Exception:
+            _log_error('toKindle: could not update the toKindle column:\n' +
+                       traceback.format_exc())
+
+    def ask_before_repeat(self, db, ids, target):
+        """Ask when books already went to this place, unless the user turned
+        the question off. Returns (the books to send, the ones that go there
+        again on purpose: X-Force-Resend, so nothing asks a second time)."""
+        try:
+            sent = records(db, ids, prefs['devices'])
+            repeats = sent_before(sent, target)
+            text = question(sent, target, len(ids), day)
+        except Exception:
+            _log_error('toKindle: could not read what was sent before:\n' +
+                       traceback.format_exc())
+            return ids, ()
+        if not text or not prefs['ask_repeat']:
+            return ids, repeats
+        from qt.core import QCheckBox, QMessageBox, Qt
+        new = [i for i in ids if i not in repeats]
+        box = QMessageBox(QMessageBox.Icon.Question, 'toKindle', text,
+                          QMessageBox.StandardButton.Cancel, self.gui)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        role = QMessageBox.ButtonRole.AcceptRole
+        only_new = box.addButton('Send only the new ones', role) if new else None
+        everything = box.addButton('Send all' if new else 'Send again', role)
+        box.setDefaultButton(only_new or everything)
+        tick = QCheckBox('Don\'t ask again')
+        box.setCheckBox(tick)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is None or clicked not in (only_new, everything):
+            return [], ()
+        if tick.isChecked():
+            prefs['ask_repeat'] = False
+        return (new, ()) if clicked is only_new else (ids, repeats)
 
     # Reporting
 
