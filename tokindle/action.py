@@ -59,7 +59,8 @@ from .messages import (
 from .meta import build_meta
 from .rotation import is_current, settle, start_ask
 from .sentcolumn import (
-    add_column_once, day, place_once as place_column_once, records, remember, show, without_column,
+    add_columns_once, day, place_once as place_columns_once, records, remember, show,
+    without_columns,
 )
 from .sentlog import question, sent_before
 from .sender import after_failure, is_mail, job_outcome, keeps_session, probe, run_item
@@ -96,7 +97,7 @@ def export_book(db, item, path):
     from calibre.ebooks.metadata.meta import set_metadata
     book_id, fmt = item['book_id'], item['fmt']
     mi = db.get_metadata(book_id, get_cover=True, cover_as_data=True)
-    without_column(mi)
+    without_columns(mi)
     title = mi.title or item['title'] or ''
     authors = list(mi.authors or [])
     uuid = db.field_for('uuid', book_id) or getattr(mi, 'uuid', None)
@@ -930,9 +931,9 @@ class ToKindleAction(InterfaceAction):
             db = self.gui.current_db.new_api
             # First: the outbox forgets, whatever happens to the column.
             remember(db, self.outbox.sent_from(library))
-            if add_column_once(db):
+            if add_columns_once(db):
                 self.new_columns.add(library)
-            place_column_once(db, self.gui.library_view)
+            place_columns_once(db, self.gui.library_view)
             changed = show(db, prefs['devices'])
             if changed:
                 self.gui.library_view.model().refresh_ids(changed)
@@ -956,7 +957,7 @@ class ToKindleAction(InterfaceAction):
             self.gui.library_moved(self.gui.current_db.library_path)
             if selected:
                 view.select_rows(selected, using_ids=True)
-            self.say('toKindle: the new toKindle column shows which books you sent.', 15000)
+            self.say('toKindle: new columns show where and when you sent your books.', 15000)
         except Exception:
             _log_error('toKindle: the toKindle column shows after a restart:\n' +
                        traceback.format_exc())

@@ -1,11 +1,11 @@
-"""Which books were sent where, for the toKindle column in the book list.
+"""Which books were sent where, for the columns in the book list.
 
 Pure Python, no Calibre imports (the Calibre side is sentcolumn.py).
 
 A book's record is {destination: {'name': 'Kobo', 'at': 1767200000}}, where
 the destination is 'kindle-email' or the e-reader's id and 'at' is the latest
 send. It says what this plugin sent, never that a book arrived: Amazon does
-not tell us, so Kindle email says "emailed".
+not tell us.
 """
 
 from .kindlemail import KINDLE_EMAIL
@@ -50,13 +50,17 @@ def renamed(record, devices):
     return {k: dict(v, name=names.get(k) or v.get('name')) for k, v in clean(record).items()}
 
 
-def column_text(record, day):
-    """'Kindle: emailed 31 Dec 2026; Kobo: sent 28 Dec 2026', newest first.
-    day(seconds) writes the date."""
-    entries = sorted(clean(record).items(), key=lambda kv: -kv[1]['at'])
-    return '; '.join('%s: %s %s' % (
-        v.get('name') or 'E-reader', 'emailed' if k == KINDLE_EMAIL else 'sent', day(v['at']))
-        for k, v in entries)
+def places(record):
+    """Where the book was sent, for the toKindle column: 'Kindle, Kobo'. By
+    name, so the same places sort together."""
+    return ', '.join(sorted({v.get('name') or 'E-reader' for v in clean(record).values()},
+                            key=str.casefold))
+
+
+def last_sent(record):
+    """When it was last sent anywhere, in whole seconds; None if never."""
+    times = [v['at'] for v in clean(record).values()]
+    return int(max(times)) if times else None
 
 
 def sent_before(records, key):

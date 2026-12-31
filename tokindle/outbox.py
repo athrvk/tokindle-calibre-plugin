@@ -583,7 +583,7 @@ class Outbox(object):
         return self._mutate(fn)
 
     def sent_from(self, library_id):
-        """The sent books of one Calibre library, for the toKindle column."""
+        """The sent books of one Calibre library, for the columns in the book list."""
         with self.lock:
             return [dict(i) for i in self.items
                     if i['state'] == SENT and i.get('library_id') == library_id]

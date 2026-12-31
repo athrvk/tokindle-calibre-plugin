@@ -2,7 +2,7 @@ import unittest
 
 import support  # noqa: F401
 from tokindle import sentlog as S
-from tokindle.sentcolumn import without_column
+from tokindle.sentcolumn import without_columns
 from tokindle.kindlemail import KINDLE_EMAIL
 from tokindle.outbox import FAILED, SENT
 
@@ -22,42 +22,36 @@ KOBO = dict(device='k', name='Kobo')
 
 class SentLog(unittest.TestCase):
 
-    def test_column_text(self):
-        # (what it shows, the outbox items of one book, the column's text)
+    def test_columns(self):
+        # (what it shows, the outbox items of one book, toKindle, Last sent)
         cases = [
-            ('nothing sent', [], ''),
-            ('not sent yet, or failed', [item(1, state=FAILED, **KOBO)], ''),
-            ('emailed, never "delivered"', [item(1, **KINDLE)], 'Kindle: emailed day 1'),
-            ('newest place first', [item(1, **KOBO), item(2, **KINDLE)],
-             'Kindle: emailed day 2; Kobo: sent day 1'),
-            ('again: the latest day', [item(1, **KOBO), item(3, **KOBO)], 'Kobo: sent day 3'),
+            ('nothing sent', [], '', None),
+            ('not sent yet, or failed', [item(1, state=FAILED, **KOBO)], '', None),
+            ('emailed', [item(1, **KINDLE)], 'Kindle', 1),
+            ('two places: by name, latest day', [item(1, **KINDLE), item(2, **KOBO)],
+             'Kindle, Kobo', 2),
+            ('the same in the other order', [item(1, **KOBO), item(2, **KINDLE)],
+             'Kindle, Kobo', 2),
+            ('sent again: the latest day', [item(1, **KOBO), item(3, **KOBO)], 'Kobo', 3),
             ('already there: nothing new was sent',
-             [item(1, **KOBO), item(3, duplicate=True, **KOBO)], 'Kobo: sent day 1'),
-            ('already there, first time seen', [item(3, duplicate=True, **KOBO)],
-             'Kobo: sent day 3'),
-            ('a renamed e-reader', [item(1, **KOBO), item(2, device='k', name='Libra')],
-             'Libra: sent day 2'),
+             [item(1, **KOBO), item(3, duplicate=True, **KOBO)], 'Kobo', 1),
+            ('already there, first time seen', [item(3, duplicate=True, **KOBO)], 'Kobo', 3),
             ('no name from the server: the menu label',
-             [item(1, device='k', label='KOReader: Kobo')], 'Kobo: sent day 1'),
+             [item(1, device='k', label='KOReader: Kobo')], 'Kobo', 1),
         ]
-        for what, items, text in cases:
+        for what, items, where, when in cases:
             with self.subTest(what):
                 record = {}
-                for i in items:
+                for i in items + items:  # filling in twice changes nothing
                     record = S.add(record, i)
-                self.assertEqual(S.column_text(record, day), text)
-                # Filling in from the same outbox again changes nothing.
-                for i in items:
-                    record = S.add(record, i)
-                self.assertEqual(S.column_text(record, day), text)
+                self.assertEqual((S.places(record), S.last_sent(record)), (where, when))
 
     def test_names_as_on_the_account_now(self):
         record = S.add(S.add({}, item(1, **KOBO)), item(2, **KINDLE))
         for devices, name in (([{'id': 'k', 'name': 'My Libra'}], 'My Libra'),
                               ([{'id': 'other', 'name': 'X'}], 'Kobo'), (None, 'Kobo')):
             with self.subTest(name):
-                self.assertEqual(S.column_text(S.renamed(record, devices), day),
-                                 'Kindle: emailed day 2; %s: sent day 1' % name)
+                self.assertEqual(S.places(S.renamed(record, devices)), 'Kindle, ' + name)
 
     def test_question_before_sending_again(self):
         kobo = S.add({}, item(1, **KOBO))
@@ -84,14 +78,13 @@ class SentLog(unittest.TestCase):
     def test_damaged_record(self):
         for bad in (None, 'x', [], {'k': 1}, {'k': {'at': 'x'}}, {'k': {'name': 'Kobo'}}):
             with self.subTest(bad):
-                self.assertEqual(S.column_text(bad, day), '')
+                self.assertEqual((S.places(bad), S.last_sent(bad)), ('', None))
                 self.assertEqual(S.sent_before({1: bad}, 'k'), [])
-                self.assertEqual(S.column_text(S.add(bad, item(1, **KOBO)), day),
-                                 'Kobo: sent day 1')
+                self.assertEqual(S.places(S.add(bad, item(1, **KOBO))), 'Kobo')
 
-    def test_sent_copy_leaves_the_column_out(self):
+    def test_sent_copy_leaves_the_columns_out(self):
         class Book(object):
-            columns = {'#tokindle': 'Kobo: sent', '#genre': 'Novel'}
+            columns = {'#tokindle': 'Kobo', '#tokindle_sent': 1, '#genre': 'Novel'}
 
             def get_all_user_metadata(self, make_copy):
                 return self.columns
@@ -99,7 +92,7 @@ class SentLog(unittest.TestCase):
             def set_all_user_metadata(self, columns):
                 self.columns = columns
         book = Book()
-        without_column(book)
+        without_columns(book)
         self.assertEqual(book.columns, {'#genre': 'Novel'})
 
 

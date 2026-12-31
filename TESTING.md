@@ -19,9 +19,9 @@ The unit tests (see "Development" in `README.md`) cover the logic. These checks 
 - Pull the network cable during an upload: it waits, then continues.
 - Use a server with KOReader delivery off: one message, and the books wait.
 
-## The toKindle column
+## The toKindle and Last sent columns
 
-- Open a library while connected: within a few seconds the column shows right after Authors, without a restart, and lists the books already sent. During a send or a search it waits until that is over.
-- Send a book: the column fills in without a restart.
+- Open a library while connected: within a few seconds both columns show right after Authors, without a restart, and list the books already sent. Sort by each. During a send or a search it waits until that is over.
+- Send a book: the columns fill in without a restart.
 - Send the same book to the same place: it asks first. With a new book selected too, "Send only the new ones" sends just that one.
-- Delete the column and restart: it stays deleted, and sending still works.
+- Delete the columns and restart: they stay deleted, and sending still works.
