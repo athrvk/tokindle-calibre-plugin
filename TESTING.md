@@ -21,7 +21,7 @@ The unit tests (see "Development" in `README.md`) cover the logic. These checks 
 
 ## The toKindle column
 
-- Open a library while connected: the status bar says a column was added. Restart: it is right after Authors and lists the books already sent.
+- Open a library while connected: within a few seconds the column shows right after Authors, without a restart, and lists the books already sent. During a send or a search it waits until that is over.
 - Send a book: the column fills in without a restart.
 - Send the same book to the same place: it asks first. With a new book selected too, "Send only the new ones" sends just that one.
 - Delete the column and restart: it stays deleted, and sending still works.

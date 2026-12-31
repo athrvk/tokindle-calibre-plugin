@@ -97,7 +97,7 @@ Limits for KOReader delivery are set by your toKindle plan (free: 2 sends a day,
 
 Your book list gets a **toKindle** column that shows where you sent each book with this plugin, and when: `Kindle: emailed 31 Dec 2026; Kobo: sent 28 Dec 2026`.
 
-- It is added once to each library, the first time you open it while connected. Calibre shows it after the next restart. If you delete the column, it stays deleted.
+- It is added once to each library, the first time you open it while connected, and shows up within a few seconds (Calibre reopens the library for it once). If you delete the column, it stays deleted.
 - "Emailed" and "sent" mean the book left Calibre, not that it is on the device. Books sent from other computers or apps are not shown. Books you sent in the last 30 days are filled in at the start, unless you cleared them from the outbox.
 - E-readers appear under the name they have on tokindle.in. Kindle email is always "Kindle".
 - To find the books you have not sent yet, search for `#tokindle:false`.
@@ -120,6 +120,7 @@ Manual checks before a release: `TESTING.md`.
 
 ## What's new
 
+- **0.3.1:** the toKindle column shows up by itself, without an extra restart of Calibre.
 - **0.3.0:** a toKindle column shows which books you sent, where and when, and sending a book to the same place again asks first.
 - **0.2.0:** send to your Kindle by email, no KOReader needed (see "Send to Kindle email").
 - **0.1.7:** new toKindle icon.

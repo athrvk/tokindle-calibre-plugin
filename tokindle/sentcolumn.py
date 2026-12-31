@@ -4,7 +4,7 @@ sentlog.py).
 The record of what was sent is kept per book inside the library, with
 Calibre's own data for plugins (add_custom_book_data). The column only shows
 it, so nothing is lost while the column is missing: Calibre shows a new
-column only after a restart, and the user may delete it.
+column only once the library is opened again, and the user may delete it.
 
 `cache` is Calibre's db.new_api. GUI thread only.
 """

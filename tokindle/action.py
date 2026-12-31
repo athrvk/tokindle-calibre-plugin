@@ -201,6 +201,7 @@ class ToKindleAction(InterfaceAction):
         self.error_dialogs = []
         self.service_warned = False
         self.credit_ticks = 0
+        self.new_columns = set()  # libraries that must be reopened to show it
 
         self.job_done_dispatcher = Dispatcher(self.job_done)
         self.probe_dispatcher = Dispatcher(self.probe_done)
@@ -246,6 +247,7 @@ class ToKindleAction(InterfaceAction):
     def start_up(self):
         self.outbox.clear_hold()  # Calibre start: try at once
         self.update_column()
+        self.show_new_column()  # before a send starts
         self.report_batches()
         self.kick()
         self.look_for_update()
@@ -656,6 +658,7 @@ class ToKindleAction(InterfaceAction):
         if self.outbox.expire():
             self.report_batches()
         self.check_conversions()
+        self.show_new_column()
         self.kick()
         self.look_for_update()
 
@@ -928,8 +931,7 @@ class ToKindleAction(InterfaceAction):
             # First: the outbox forgets, whatever happens to the column.
             remember(db, self.outbox.sent_from(library))
             if add_column_once(db):
-                self.say('toKindle: a "toKindle" column shows which books you sent. '
-                         'Restart Calibre to see it.', 15000)
+                self.new_columns.add(library)
             place_column_once(db, self.gui.library_view)
             changed = show(db, prefs['devices'])
             if changed:
@@ -937,6 +939,41 @@ class ToKindleAction(InterfaceAction):
         except Exception:
             _log_error('toKindle: could not update the toKindle column:\n' +
                        traceback.format_exc())
+
+    def show_new_column(self):
+        """Reopen the library so the column just added shows without a
+        restart, the way Calibre itself does after its "Check library".
+        Only while Calibre is idle, else at a later tick; the next start
+        of Calibre shows the column anyway."""
+        library = self.library_id()
+        if library not in self.new_columns or self.quitting or self.busy():
+            return
+        self.new_columns.discard(library)  # one try
+        view = self.gui.library_view
+        try:
+            selected = view.get_selected_ids()
+            view.save_state()  # else the layout goes back to the last start's
+            self.gui.library_moved(self.gui.current_db.library_path)
+            if selected:
+                view.select_rows(selected, using_ids=True)
+            self.say('toKindle: the new toKindle column shows which books you sent.', 15000)
+        except Exception:
+            _log_error('toKindle: the toKindle column shows after a restart:\n' +
+                       traceback.format_exc())
+
+    def busy(self):
+        """Whether reopening the library now could disturb the user: work in
+        progress, an open dialog, menu or cell, or a search or virtual library
+        that reopening would clear."""
+        from qt.core import QAbstractItemView, QApplication
+        gui, db = self.gui, self.gui.current_db
+        return bool(
+            self.current is not None or self.pending or gui.job_manager.unfinished_jobs() or
+            QApplication.activeModalWidget() or QApplication.activePopupWidget() or
+            gui.library_view.state() == QAbstractItemView.State.EditingState or
+            gui.search.currentText().strip() or db.data.get_search_restriction_name() or
+            db.data.get_base_restriction_name() not in (
+                '', db.new_api.pref('virtual_lib_on_startup') or ''))
 
     def ask_before_repeat(self, db, ids, target):
         """Ask when books already went to this place, unless the user turned
